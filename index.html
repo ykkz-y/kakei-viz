@@ -9,76 +9,107 @@
 <style>
 :root {
   color-scheme: light;
-  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
-  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.05);
-  --good: #006c10; --bad: #b3261e; --total: #555555; --focus: #257de0;
+  /* 帳簿: 布表紙の緑、白い用紙、緑の罫線 */
+  --cover: #1f4d43; --cover-ink: #ffffff; --cover-ink2: #c3d8d0; --tab: #356659; --cover-line: #6f9588;
+  --surface: #ffffff; --ink: #1b2421; --ink2: #586a63;
+  --grid: #dde8e3; --axis: #9db8ae; --rule: #2f6b5d; --wash: rgba(31,77,67,.08);
+  --good: #006c10; --bad: #b3261e; --total: #2b4a42; --focus: #257de0;
+  /* 項目の色(検証済み。変えるときは再検証する) */
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
   --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
-    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.07);
-    --good: #53c556; --bad: #ff8a80; --total: #b5b5b5; --focus: #338ced;
+    --cover: #0f2c25; --cover-ink: #eaf2ef; --cover-ink2: #9fbab0; --tab: #1d4238; --cover-line: #47695e;
+    --surface: #171c1a; --ink: #eaf0ed; --ink2: #9dada6;
+    --grid: #2a3431; --axis: #4b5e57; --rule: #6fa594; --wash: rgba(180,220,205,.09);
+    --good: #53c556; --bad: #ff8a80; --total: #b3c7c0; --focus: #338ced;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
     --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans CJK JP", sans-serif; }
-main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
-h1 { font-size: 20px; margin: 0; }
-h2 { font-size: 15px; margin: 0; }
-p { margin: 0; }
+body { margin: 0; background: var(--cover); color: var(--ink); font: 14px/1.6 "BIZ UDPGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 22px; line-height: 1.3; }
+h2 { font-size: 17px; line-height: 1.4; }
 .sub { color: var(--ink2); font-size: 12px; }
 [hidden] { display: none !important; }
 
-button, select, .filebtn {
-  font: inherit; color: var(--ink); background: var(--surface);
-  border: 1px solid var(--axis); border-radius: 6px; padding: 5px 12px; min-height: 34px; cursor: pointer;
+button, .filebtn {
+  font: inherit; color: inherit; background: transparent; border: 1px solid var(--axis);
+  border-radius: 4px; padding: 5px 12px; min-height: 36px; cursor: pointer;
 }
 button:hover, .filebtn:hover { background: var(--wash); }
 button:disabled { opacity: .4; cursor: default; }
 :focus-visible, .filebtn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-.actions, .monthpick, .chips, .seg { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* 表紙 */
+.cover { color: var(--cover-ink); }
+.cover .sub { color: var(--cover-ink2); }
+.cover button, .filebtn { border-color: var(--cover-line); }
+.cover button:enabled:hover, .filebtn:hover { background: var(--tab); }
+.cover :focus-visible, .filebtn:focus-within { outline-color: var(--cover-ink); }
+.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .filebtn { position: relative; display: inline-flex; align-items: center; }
 .filebtn input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-#notice { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid var(--axis); background: var(--surface); border-radius: 6px; white-space: pre-line; overflow-wrap: anywhere; }
+.index { display: flex; align-items: flex-end; gap: 24px; margin-top: 28px; padding: 0 24px; }
+.year { display: flex; align-items: center; gap: 4px; padding-bottom: 6px; }
+.year output { font-size: 18px; font-weight: 700; min-width: 4.4em; text-align: center; }
+.cover .year button { border-color: transparent; padding: 0 12px; font-size: 18px; }
+.tabs { flex: 1; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; align-items: end; }
+.cover .tabs button { border: 0; border-radius: 6px 6px 0 0; padding: 0; height: 36px; background: var(--tab); color: var(--cover-ink); white-space: nowrap; }
+.cover .tabs button:enabled:hover { background: var(--cover-line); }
+.cover .tabs button[aria-pressed="true"] { height: 44px; background: var(--surface); color: var(--ink); font-weight: 700; font-size: 16px; }
+.cover .tabs button:focus-visible { outline-offset: -4px; }
+.cover .tabs button[aria-pressed="true"]:focus-visible { outline-color: var(--focus); }
+
+/* 用紙 */
+.sheet { background: var(--surface); border-radius: 4px; padding: 24px 32px 28px; }
+#notice { margin-bottom: 20px; padding: 2px 0 2px 12px; border-left: 3px solid var(--rule); white-space: pre-line; overflow-wrap: anywhere; }
 #notice.err { border-left-color: var(--bad); }
-
-.filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 20px 0 16px; }
-.monthpick button { padding: 5px 10px; }
-.chip { border-radius: 999px; padding: 4px 12px; display: inline-flex; gap: 6px; align-items: center; max-width: 100%; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-left: -10px; }
+.chip { border-color: transparent; padding: 4px 10px; display: inline-flex; gap: 7px; align-items: center; max-width: 100%; }
 .chip span:last-child, .legend span span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12em; }
-.chip[aria-pressed="false"] { color: var(--ink2); border-style: dashed; background: transparent; }
-.chip[aria-pressed="false"] .sw { opacity: .25; }
-.sw { width: 10px; height: 10px; border-radius: 2px; flex: none; forced-color-adjust: none; }
-.link { border: 0; background: none; padding: 4px 6px; color: var(--ink2); text-decoration: underline; }
-.seg { gap: 0; }
-.seg button { border-radius: 0; }
-.seg button:first-child { border-radius: 6px 0 0 6px; }
-.seg button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
-.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.chip[aria-pressed="false"] { color: var(--ink2); text-decoration: line-through; }
+.chip[aria-pressed="false"] .sw { background: transparent !important; box-shadow: inset 0 0 0 1.5px var(--axis); }
+.sw { width: 12px; height: 12px; border-radius: 2px; flex: none; forced-color-adjust: none; }
+.link { border-color: transparent; padding: 4px 10px; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; }
+.seg { display: flex; }
+.seg button:first-child { border-radius: 4px 0 0 4px; }
+.seg button:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
+.seg button[aria-pressed="true"] { background: var(--rule); color: var(--surface); border-color: var(--rule); }
 
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
-.kpis { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
-.kpi .val { word-break: keep-all; font-size: 28px; font-weight: 600; line-height: 1.3; }
-.kpi.hero .val { font-size: 48px; line-height: 1.15; }
+/* サマリー: 左に支出、右に帳簿の締め */
+.summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 24px 48px; align-items: end; margin: 28px 0 40px; }
+.spend .val { font-size: 64px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; margin-left: -.03em; }
+.spend .lbl { font-size: 17px; font-weight: 700; }
+.diff { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; margin-top: 8px; }
+.diff b { font-size: 20px; }
 .good { color: var(--good); } .bad { color: var(--bad); }
-.charts { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+.close { margin: 0; font-variant-numeric: tabular-nums; }
+.close > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 6px 0; font-size: 16px; }
+.close dd { margin: 0; white-space: nowrap; }
+.close .bal { border-top: 1px solid var(--rule); border-bottom: 4px double var(--rule); padding: 8px 0; font-weight: 700; }
+.close .bal dd { font-size: 24px; line-height: 1.3; }
+
+.charts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 40px 48px; }
 .charts.tables { grid-template-columns: minmax(0, 1fr); }
+.charts > div { border-top: 1px solid var(--rule); padding-top: 14px; min-width: 0; }
 .wide { grid-column: 1 / -1; }
-.plot { margin-top: 12px; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--ink2); font-size: 12px; }
+.plot { margin-top: 14px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: var(--ink2); font-size: 12px; }
 .legend > span { display: inline-flex; gap: 6px; align-items: center; }
-.empty { padding: 48px 0; text-align: center; color: var(--ink2); }
+.empty { padding: 40px 0; color: var(--ink2); }
+.note { margin-top: 36px; max-width: 72ch; }
 
 svg { display: block; width: 100%; overflow: visible; }
 svg text { fill: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
-svg text.strong { fill: var(--ink); font-weight: 600; }
+svg text.strong { fill: var(--ink); font-weight: 700; }
 svg text.cap { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 .hit { fill: transparent; cursor: pointer; }
 .hit.plain { cursor: default; }
@@ -86,70 +117,91 @@ svg text.cap { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; s
 .hit:focus-visible { stroke: var(--focus); stroke-width: 2; }
 .mark { transition: opacity .1s; }
 .dim .mark:not(.on) { opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .mark { transition: none; } }
 
-.tw { overflow-x: auto; }
+.tw { overflow-x: auto; scrollbar-color: var(--axis) transparent; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-th { font-weight: 500; color: var(--ink2); }
+th { font-weight: 400; color: var(--ink2); }
 th:first-child, td:first-child { text-align: left; }
-tbody th { color: var(--ink); font-weight: 400; }
-tr.sel > * { background: var(--wash); font-weight: 600; }
+tbody th { color: var(--ink); }
+tr.sel > * { background: var(--wash); font-weight: 700; }
 
-#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: 12px; max-width: min(280px, 90vw); }
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 8px 10px; font-size: 12px; max-width: min(280px, 90vw); }
 #tip .t { color: var(--ink2); margin-bottom: 4px; overflow-wrap: anywhere; }
 #tip .r { display: grid; grid-template-columns: 12px auto 1fr; gap: 8px; align-items: center; color: var(--ink2); }
 #tip .r b { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
 #tip .r span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tip .r.on span { color: var(--ink); font-weight: 600; }
+#tip .r.on span { color: var(--ink); font-weight: 700; }
 #tip i { height: 3px; border-radius: 2px; }
-#drop { position: fixed; inset: 12px; z-index: 20; display: grid; place-items: center; border: 2px dashed var(--focus); border-radius: 12px; background: var(--surface); opacity: .94; font-size: 18px; pointer-events: none; }
+#drop { position: fixed; inset: 12px; z-index: 20; display: grid; place-items: center; border: 3px double var(--rule); border-radius: 4px; background: var(--surface); opacity: .95; font-size: 20px; font-weight: 700; pointer-events: none; }
 
 @media (max-width: 800px) {
-  .charts { grid-template-columns: minmax(0, 1fr); }
-  .kpis { grid-template-columns: 1fr 1fr; }
-  .kpi.hero { grid-column: 1 / -1; }
+  main { padding: 20px 12px 32px; }
+  .index { flex-direction: column; align-items: stretch; gap: 8px; padding: 0 8px; margin-top: 16px; }
+  .year { padding: 0; margin-left: -12px; }
+  .sheet { padding: 20px 16px 24px; }
+  .charts, .summary { grid-template-columns: minmax(0, 1fr); }
+  .summary { margin: 24px 0 32px; }
 }
-@media (max-width: 560px) { .kpi .val { font-size: 22px; } .kpi.hero .val { font-size: 40px; } }
+@media (max-width: 560px) {
+  .tabs .m { display: none; }
+  .tabs { gap: 2px; }
+  .spend .val { font-size: clamp(36px, 12vw, 52px); }
+}
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <div>
-      <h1>家計の可視化</h1>
-      <p class="sub" id="source"></p>
+  <header class="cover">
+    <div class="top">
+      <div>
+        <h1>家計の可視化</h1>
+        <p class="sub" id="source"></p>
+      </div>
+      <div class="actions">
+        <label class="filebtn">CSVを読み込む<input type="file" id="file" accept=".csv,text/csv"></label>
+        <button id="reset" hidden>サンプルに戻す</button>
+      </div>
     </div>
-    <div class="actions">
-      <label class="filebtn">CSVを読み込む<input type="file" id="file" accept=".csv,text/csv"></label>
-      <button id="reset" hidden>サンプルに戻す</button>
+    <div class="index">
+      <div class="year">
+        <button id="prev" aria-label="前の年">‹</button><output id="year"></output><button id="next" aria-label="次の年">›</button>
+      </div>
+      <div class="tabs" id="tabs" role="group" aria-label="表示する月"></div>
     </div>
   </header>
-  <p class="sub">CSVは画面へのドラッグ&amp;ドロップでも読み込めます(列: 日付, 項目, 金額, メモ。項目「収入」は収入として集計)。データはこのブラウザ内だけで処理し、保存も送信もしません。</p>
-  <div id="notice" role="status" hidden></div>
 
-  <div class="filters">
-    <div class="monthpick">
-      <button id="prev" aria-label="前の月">‹</button>
-      <select id="month" aria-label="表示する月"></select>
-      <button id="next" aria-label="次の月">›</button>
+  <div class="sheet">
+    <div id="notice" role="status" hidden></div>
+    <div class="filters">
+      <div class="chips" role="group" aria-label="項目の絞り込み" id="chips"></div>
+      <div class="seg" role="group" aria-label="表示の切り替え">
+        <button id="vChart" aria-pressed="true">グラフ</button><button id="vTable" aria-pressed="false">表</button>
+      </div>
     </div>
-    <div class="chips" role="group" aria-label="項目の絞り込み" id="chips"></div>
-    <div class="seg" role="group" aria-label="表示の切り替え">
-      <button id="vChart" aria-pressed="true">グラフ</button><button id="vTable" aria-pressed="false">表</button>
-    </div>
+
+    <section class="summary" aria-label="サマリー">
+      <div class="spend">
+        <p class="lbl" id="k1l"></p>
+        <p class="val" id="k1"></p>
+        <p class="diff"><span>前月比</span><b id="k2"></b><span class="sub" id="k2s"></span></p>
+        <p class="sub" id="k1s"></p>
+      </div>
+      <dl class="close">
+        <div><dt>収入</dt><dd id="k3i"></dd></div>
+        <div><dt>支出(全項目)</dt><dd id="k3o"></dd></div>
+        <div class="bal"><dt>収支</dt><dd id="k3"></dd></div>
+      </dl>
+    </section>
+
+    <section class="charts">
+      <div class="wide"><h2>月ごとの支出合計</h2><p class="sub" id="c1s"></p><div class="plot" id="c1"></div></div>
+      <div><h2>月ごとの項目別内訳</h2><div class="legend" id="legend"></div><div class="plot" id="c2"></div></div>
+      <div><h2 id="c3t"></h2><p class="sub" id="c3s"></p><div class="plot" id="c3"></div></div>
+    </section>
+    <p class="sub note">CSVは画面へのドラッグ&amp;ドロップでも読み込めます。列は「日付, 項目, 金額, メモ」で、項目が「収入」の行を収入として数えます。データはこのブラウザ内だけで処理し、保存も送信もしません。</p>
   </div>
-
-  <section class="kpis" aria-label="サマリー">
-    <div class="card kpi hero"><p class="sub" id="k1l"></p><p class="val" id="k1"></p><p class="sub" id="k1s"></p></div>
-    <div class="card kpi"><p class="sub">前月比</p><p class="val" id="k2"></p><p class="sub" id="k2s"></p></div>
-    <div class="card kpi"><p class="sub">収支(全項目)</p><p class="val" id="k3"></p><p class="sub" id="k3s"></p></div>
-  </section>
-
-  <section class="charts">
-    <div class="card wide"><h2>月ごとの支出合計</h2><p class="sub" id="c1s"></p><div class="plot" id="c1"></div></div>
-    <div class="card"><h2>月ごとの項目別内訳</h2><div class="legend" id="legend"></div><div class="plot" id="c2"></div></div>
-    <div class="card"><h2 id="c3t"></h2><p class="sub" id="c3s"></p><div class="plot" id="c3"></div></div>
-  </section>
 </main>
 <div id="tip" role="tooltip" hidden></div>
 <div id="drop" hidden>ここにCSVをドロップ</div>
@@ -491,7 +543,7 @@ function renderKpis(cats, filtered) {
   $('k1l').textContent = `${jm(S.month)}の支出`;
   $('k1').textContent = yen(now);
   $('k1s').textContent = filtered ? `絞り込み中: ${S.model.cats.length}項目中${cats.length}項目の合計` : '全項目の合計';
-  const k2 = $('k2'); k2.className = 'val';
+  const k2 = $('k2'); k2.className = '';
   if (!i) { k2.textContent = '—'; $('k2s').textContent = '前月のデータがありません'; }
   else {
     const prev = total(months[i - 1], cats), d = now - prev;
@@ -500,17 +552,25 @@ function renderKpis(cats, filtered) {
     $('k2s').textContent = `${signed(d)}(前月 ${yen(prev)})`;
   }
   const inc = income.get(S.month), all = total(S.month, S.model.cats), bal = inc - all, k3 = $('k3');
-  k3.className = 'val' + (bal < 0 ? ' bad' : '');
-  k3.textContent = `${signed(bal)}${bal < 0 ? ' 赤字' : bal > 0 ? ' 黒字' : ''}`;
-  $('k3s').textContent = `収入 ${yen(inc)} − 支出 ${yen(all)}`;
+  k3.className = bal < 0 ? 'bad' : '';
+  k3.textContent = `${yen(bal)}${bal < 0 ? ' 赤字' : bal > 0 ? ' 黒字' : ''}`;
+  $('k3i').textContent = yen(inc); $('k3o').textContent = yen(-all);
 }
 function render() {
   const key = document.activeElement?.dataset?.key;
   hideTip();
-  const { months, cats: all, income } = S.model, cats = active(), filtered = cats.length < all.length, i = months.indexOf(S.month);
+  const { months, cats: all, income } = S.model, cats = active(), filtered = cats.length < all.length;
   $('source').textContent = S.source;
-  $('month').replaceChildren(...[...months].reverse().map(m => el('option', { value: m, textContent: jm(m), selected: m === S.month })));
-  $('prev').disabled = i === 0; $('next').disabled = i === months.length - 1;
+  const y = S.month.slice(0, 4);
+  $('year').textContent = y + '年';
+  $('prev').disabled = y === months[0].slice(0, 4); $('next').disabled = y === months.at(-1).slice(0, 4);
+  $('tabs').replaceChildren(...Array.from({ length: 12 }, (_, k) => {
+    const m = `${y}-${String(k + 1).padStart(2, '0')}`;
+    const b = el('button', { 'aria-pressed': m === S.month, 'aria-label': jm(m), disabled: !months.includes(m), 'data-key': 'm:' + m },
+      String(k + 1), el('span', { className: 'm', textContent: '月' }));
+    b.onclick = () => { S.month = m; render(); };
+    return b;
+  }));
   const swatch = c => { const s = el('span', { className: 'sw' }); s.style.background = c.color; return s; };
   $('chips').replaceChildren(...all.map(c => {
     const b = el('button', { className: 'chip', 'aria-pressed': S.on.has(c.name), 'data-key': 'c:' + c.name, title: c.name }, swatch(c), el('span', { textContent: c.name }));
@@ -563,9 +623,11 @@ async function loadFile(file) {
 }
 $('file').onchange = e => { const f = e.target.files[0]; if (f) loadFile(f); e.target.value = ''; };
 $('reset').onclick = loadSample;
-$('month').onchange = e => { S.month = e.target.value; render(); };
-const step = d => { const { months } = S.model; S.month = months[months.indexOf(S.month) + d] || S.month; render(); };
-$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+const stepYear = d => { // 同じ月へ移る。データがなければ、データのある端の月にする
+  const { months } = S.model, to = `${+S.month.slice(0, 4) + d}${S.month.slice(4)}`;
+  S.month = months.includes(to) ? to : d < 0 ? months[0] : months.at(-1); render();
+};
+$('prev').onclick = () => stepYear(-1); $('next').onclick = () => stepYear(1);
 $('vChart').onclick = () => { S.view = 'chart'; render(); };
 $('vTable').onclick = () => { S.view = 'table'; render(); };
 
