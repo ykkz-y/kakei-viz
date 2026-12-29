@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 外部通信をブラウザ側でも禁止する(読み込んだCSVが外へ出ないようにするため) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>家計の可視化</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.05);
+  --good: #006c10; --bad: #b3261e; --total: #555555; --focus: #257de0;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.07);
+    --good: #53c556; --bad: #ff8a80; --total: #b5b5b5; --focus: #338ced;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans CJK JP", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 0; }
+p { margin: 0; }
+.sub { color: var(--ink2); font-size: 12px; }
+[hidden] { display: none !important; }
+
+button, select, .filebtn {
+  font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--axis); border-radius: 6px; padding: 5px 12px; min-height: 34px; cursor: pointer;
+}
+button:hover, .filebtn:hover { background: var(--wash); }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible, .filebtn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.actions, .monthpick, .chips, .seg { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filebtn { position: relative; display: inline-flex; align-items: center; }
+.filebtn input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+#notice { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid var(--axis); background: var(--surface); border-radius: 6px; white-space: pre-line; overflow-wrap: anywhere; }
+#notice.err { border-left-color: var(--bad); }
+
+.filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 20px 0 16px; }
+.monthpick button { padding: 5px 10px; }
+.chip { border-radius: 999px; padding: 4px 12px; display: inline-flex; gap: 6px; align-items: center; max-width: 100%; }
+.chip span:last-child, .legend span span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12em; }
+.chip[aria-pressed="false"] { color: var(--ink2); border-style: dashed; background: transparent; }
+.chip[aria-pressed="false"] .sw { opacity: .25; }
+.sw { width: 10px; height: 10px; border-radius: 2px; flex: none; forced-color-adjust: none; }
+.link { border: 0; background: none; padding: 4px 6px; color: var(--ink2); text-decoration: underline; }
+.seg { gap: 0; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
+.kpis { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.kpi .val { word-break: keep-all; font-size: 28px; font-weight: 600; line-height: 1.3; }
+.kpi.hero .val { font-size: 48px; line-height: 1.15; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.charts { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+.charts.tables { grid-template-columns: minmax(0, 1fr); }
+.wide { grid-column: 1 / -1; }
+.plot { margin-top: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--ink2); font-size: 12px; }
+.legend > span { display: inline-flex; gap: 6px; align-items: center; }
+.empty { padding: 48px 0; text-align: center; color: var(--ink2); }
+
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
+svg text.strong { fill: var(--ink); font-weight: 600; }
+svg text.cap { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.hit { fill: transparent; cursor: pointer; }
+.hit.plain { cursor: default; }
+.hit:focus { outline: none; }
+.hit:focus-visible { stroke: var(--focus); stroke-width: 2; }
+.mark { transition: opacity .1s; }
+.dim .mark:not(.on) { opacity: .45; }
+
+.tw { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-weight: 500; color: var(--ink2); }
+th:first-child, td:first-child { text-align: left; }
+tbody th { color: var(--ink); font-weight: 400; }
+tr.sel > * { background: var(--wash); font-weight: 600; }
+
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: 12px; max-width: min(280px, 90vw); }
+#tip .t { color: var(--ink2); margin-bottom: 4px; overflow-wrap: anywhere; }
+#tip .r { display: grid; grid-template-columns: 12px auto 1fr; gap: 8px; align-items: center; color: var(--ink2); }
+#tip .r b { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+#tip .r span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tip .r.on span { color: var(--ink); font-weight: 600; }
+#tip i { height: 3px; border-radius: 2px; }
+#drop { position: fixed; inset: 12px; z-index: 20; display: grid; place-items: center; border: 2px dashed var(--focus); border-radius: 12px; background: var(--surface); opacity: .94; font-size: 18px; pointer-events: none; }
+
+@media (max-width: 800px) {
+  .charts { grid-template-columns: minmax(0, 1fr); }
+  .kpis { grid-template-columns: 1fr 1fr; }
+  .kpi.hero { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) { .kpi .val { font-size: 22px; } .kpi.hero .val { font-size: 40px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>家計の可視化</h1>
+      <p class="sub" id="source"></p>
+    </div>
+    <div class="actions">
+      <label class="filebtn">CSVを読み込む<input type="file" id="file" accept=".csv,text/csv"></label>
+      <button id="reset" hidden>サンプルに戻す</button>
+    </div>
+  </header>
+  <p class="sub">CSVは画面へのドラッグ&amp;ドロップでも読み込めます(列: 日付, 項目, 金額, メモ。項目「収入」は収入として集計)。データはこのブラウザ内だけで処理し、保存も送信もしません。</p>
+  <div id="notice" role="status" hidden></div>
+
+  <div class="filters">
+    <div class="monthpick">
+      <button id="prev" aria-label="前の月">‹</button>
+      <select id="month" aria-label="表示する月"></select>
+      <button id="next" aria-label="次の月">›</button>
+    </div>
+    <div class="chips" role="group" aria-label="項目の絞り込み" id="chips"></div>
+    <div class="seg" role="group" aria-label="表示の切り替え">
+      <button id="vChart" aria-pressed="true">グラフ</button><button id="vTable" aria-pressed="false">表</button>
+    </div>
+  </div>
+
+  <section class="kpis" aria-label="サマリー">
+    <div class="card kpi hero"><p class="sub" id="k1l"></p><p class="val" id="k1"></p><p class="sub" id="k1s"></p></div>
+    <div class="card kpi"><p class="sub">前月比</p><p class="val" id="k2"></p><p class="sub" id="k2s"></p></div>
+    <div class="card kpi"><p class="sub">収支(全項目)</p><p class="val" id="k3"></p><p class="sub" id="k3s"></p></div>
+  </section>
+
+  <section class="charts">
+    <div class="card wide"><h2>月ごとの支出合計</h2><p class="sub" id="c1s"></p><div class="plot" id="c1"></div></div>
+    <div class="card"><h2>月ごとの項目別内訳</h2><div class="legend" id="legend"></div><div class="plot" id="c2"></div></div>
+    <div class="card"><h2 id="c3t"></h2><p class="sub" id="c3s"></p><div class="plot" id="c3"></div></div>
+  </section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<div id="drop" hidden>ここにCSVをドロップ</div>
+
+<script>
+'use strict';
+/* ===== 架空のサンプルデータ(sample.csv と同じ内容) ===== */
+function sampleRows() {
+  // 項目: [月ごとの合計(1〜12月), [日, 割合, メモ]...]
+  const spec = {
+    '収入': [[312000,312000,312000,318000,318000,698000,318000,318000,318000,318000,318000,738000], [[25, 1, '給与など']]],
+    '食費': [[58400,54200,61800,59300,63700,57900,62100,68500,60200,59800,61400,74600], [[5, .27, 'スーパー'], [12, .23, 'スーパー'], [19, .2, '外食'], [26, .3, 'スーパー']]],
+    '住居': [[98000,98000,147000,98000,98000,98000,98000,98000,98000,98000,98000,98000], [[27, 1, '家賃']]],
+    '光熱費': [[24800,26100,22300,17600,13900,12800,16700,21400,18900,13600,15200,21900], [[10, .6, '電気'], [15, .4, 'ガス・水道']]],
+    '交通': [[12400,11800,14200,13100,19800,12600,15300,34200,12900,13700,12200,22800], [[1, .6, '電車'], [18, .4, 'バス・電車']]],
+    '娯楽': [[18600,15400,21300,17800,32500,16900,24700,68400,19200,22100,17500,38600], [[8, .4, '映画、本'], [22, .6, 'おでかけ']]],
+    '日用品': [[9800,8700,13400,10200,9100,11600,9900,10800,12300,9400,10700,16200], [[14, 1, 'ドラッグストア']]],
+    'その他': [[14500,21000,26800,12300,16400,18700,13900,22600,11800,15700,19300,41200], [[16, .35, '医療'], [24, .65, '雑費']]],
+  };
+  const rows = [];
+  for (const [cat, [totals, parts]] of Object.entries(spec)) {
+    totals.forEach((total, m) => {
+      let rest = total;
+      parts.forEach(([day, share, memo], i) => {
+        const amount = i === parts.length - 1 ? rest : Math.round(total * share / 10) * 10;
+        rest -= amount;
+        rows.push({ date: `2026-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`, cat, amount, memo });
+      });
+    });
+  }
+  return rows.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+
+/* ===== CSV ===== */
+function splitCSV(text) {
+  const out = []; let row = [], cell = '', quoted = false, line = 1, start = 1;
+  const endRow = () => { row.push(cell); if (row.some(c => c.trim())) out.push({ line: start, cells: row }); row = []; cell = ''; };
+  text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\n') line++;
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"' && !cell.trim()) { quoted = true; cell = ''; }
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n') { endRow(); start = line; }
+    else cell += c;
+  }
+  endRow();
+  if (quoted) throw new Error('引用符(")が閉じられていません。');
+  return out;
+}
+function parseDate(s) {
+  const m = s.normalize('NFKC').trim().match(/^(\d{4})[-\/.年](\d{1,2})[-\/.月](\d{1,2})日?(?:[ T].*)?$/);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]], t = new Date(y, mo - 1, d);
+  if (y < 1900 || t.getMonth() !== mo - 1 || t.getDate() !== d) return null;
+  return `${m[1]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+function parseAmount(s) {
+  const t = s.normalize('NFKC').replace(/[¥\\円,\s]/g, '').replace(/^[−▲△‐–]/, '-');
+  return /^[-+]?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+}
+function parseCSV(text) {
+  const lines = splitCSV(text);
+  if (!lines.length) throw new Error('ファイルが空です。');
+  let col = [0, 1, 2, 3];
+  const head = lines[0].cells.map(c => c.trim());
+  if (parseDate(head[0]) === null && head.includes('日付')) {
+    col = ['日付', '項目', '金額', 'メモ'].map(n => head.indexOf(n));
+    const missing = ['日付', '項目', '金額'].filter((_, i) => col[i] < 0);
+    if (missing.length) throw new Error(`見出しに「${missing.join('」「')}」の列がありません。`);
+    lines.shift();
+  }
+  const rows = [], bad = [];
+  for (const { line, cells } of lines) {
+    const get = i => (cells[col[i]] ?? '').trim();
+    const date = parseDate(get(0)), cat = get(1), amount = parseAmount(get(2));
+    if (!date || !cat || amount === null) bad.push(line);
+    else rows.push({ date, cat, amount, memo: get(3) });
+  }
+  if (!rows.length) throw new Error('読み取れる行がありません。列は「日付, 項目, 金額, メモ」、日付は 2026-01-31 の形式にしてください。');
+  return { rows, bad };
+}
+function decode(buf) { // UTF-8として不正なら、Excelで多いShift_JISとみなす
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch { return new TextDecoder('shift_jis').decode(buf); }
+}
+
+/* ===== 集計 ===== */
+const INCOME = '収入', OTHER = 'その他', MAX_CATS = 8, MAX_MONTHS = 60;
+const ORDER = ['食費', '住居', '光熱費', '交通', '娯楽', '日用品'];
+const monthNo = ym => +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1;
+const monthKey = n => `${Math.floor(n / 12)}-${String(n % 12 + 1).padStart(2, '0')}`;
+
+function buildModel(rows) {
+  const notes = [];
+  const nums = rows.map(r => monthNo(r.date));
+  const last = nums.reduce((a, b) => Math.max(a, b)), first0 = nums.reduce((a, b) => Math.min(a, b));
+  const first = Math.max(first0, last - MAX_MONTHS + 1);
+  if (first > first0) notes.push(`期間が長いため、直近${MAX_MONTHS}か月だけを表示しています。`);
+  rows = rows.filter(r => monthNo(r.date) >= first).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const months = [];
+  for (let n = first; n <= last; n++) months.push(monthKey(n));
+
+  // 色は項目に固定。並びは「既定の項目 → 初めて出てきた順 → その他」で、絞り込みには左右されない
+  const totals = new Map();
+  for (const r of rows) if (r.cat !== INCOME) totals.set(r.cat, (totals.get(r.cat) || 0) + r.amount);
+  let named = [...totals.keys()].filter(c => c !== OTHER);
+  let folded = [];
+  if (named.length + (totals.has(OTHER) ? 1 : 0) > MAX_CATS) {
+    const keep = new Set([...named].sort((a, b) => totals.get(b) - totals.get(a)).slice(0, MAX_CATS - 1));
+    folded = named.filter(c => !keep.has(c));
+    named = named.filter(c => keep.has(c));
+    notes.push(`項目が多いため、金額の小さい${folded.length}項目を「その他」にまとめました: ${folded.join('、')}`);
+  }
+  const rank = c => { const i = ORDER.indexOf(c); return i < 0 ? ORDER.length : i; };
+  named = named.map((c, i) => [c, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+  const names = folded.length || totals.has(OTHER) ? [...named, OTHER] : named;
+  const cats = names.map((name, i) => ({ name, color: `var(--s${i + 1})` }));
+
+  const fold = new Set(folded);
+  const spend = new Map(months.map(m => [m, new Map()])), income = new Map(months.map(m => [m, 0]));
+  let negative = false;
+  for (const r of rows) {
+    const m = r.date.slice(0, 7);
+    if (r.cat === INCOME) { income.set(m, income.get(m) + r.amount); continue; }
+    if (r.amount < 0) negative = true;
+    const c = fold.has(r.cat) ? OTHER : r.cat, map = spend.get(m);
+    map.set(c, (map.get(c) || 0) + r.amount);
+  }
+  if (negative) notes.push('マイナスの支出は返金として差し引いています。差し引き後もマイナスの項目は、グラフには描かれません(表には出ます)。');
+  return { months, cats, spend, income, notes };
+}
+
+/* ===== 状態と小道具 ===== */
+const $ = id => document.getElementById(id);
+const S = { model: null, month: '', on: new Set(), view: 'chart', source: '' };
+const yen = n => (n < 0 ? '−' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP');
+const signed = n => (n > 0 ? '+' : '') + yen(n);
+const pct = x => (x * 100).toFixed(1) + '%';
+const jm = ym => `${+ym.slice(0, 4)}年${+ym.slice(5)}月`;
+const tick = v => v >= 10000 || v === 0 ? (v ? (v / 10000).toLocaleString('ja-JP') + '万' : '0') : v.toLocaleString('ja-JP');
+const amt = (m, c) => S.model.spend.get(m)?.get(c.name) || 0;
+const active = () => S.model.cats.filter(c => S.on.has(c.name));
+const total = (m, cats) => cats.reduce((s, c) => s + amt(m, c), 0);
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kids); return e;
+}
+function svg(tag, attrs = {}, text) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) k === 'fill' || k === 'stroke' ? e.style[k] = v : e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+// 文字幅は、実際の図と同じスタイルのSVG文字で測る(canvasでの計測は数pxずれるため)
+const ruler = svg('text'), rulerBox = svg('svg', { width: 1, height: 1, 'aria-hidden': true, style: 'position:absolute;width:1px;height:1px;overflow:hidden;visibility:hidden' });
+rulerBox.append(ruler); document.body.append(rulerBox);
+function textW(s, bold) { ruler.setAttribute('class', bold ? 'strong' : ''); ruler.textContent = s; return ruler.getComputedTextLength(); }
+function fit(s, w) { if (textW(s) <= w) return s; while (s && textW(s + '…') > w) s = s.slice(0, -1); return s + '…'; }
+function scale(max) { // 切りのよい目盛り
+  if (!(max > 0)) return { top: 1, ticks: [0] };
+  const raw = max / 4, p = 10 ** Math.floor(Math.log10(raw)), step = Math.max(1, [1, 2, 5, 10].find(k => k * p >= raw) * p);
+  const n = Math.ceil(max / step - 1e-9);
+  return { top: n * step, ticks: Array.from({ length: n + 1 }, (_, i) => i * step) };
+}
+
+/* ===== ツールチップ ===== */
+const tip = $('tip');
+function showTip(x, y, title, rows) {
+  tip.replaceChildren(el('div', { className: 't', textContent: title }), ...rows.map(r => {
+    const key = el('i'); key.style.background = r.color || 'transparent';
+    return el('div', { className: 'r' + (r.on ? ' on' : '') }, key, el('span', { textContent: r.name }), el('b', { textContent: r.value }));
+  }));
+  tip.hidden = false;
+  const b = tip.getBoundingClientRect(), W = document.documentElement.clientWidth, H = innerHeight;
+  const left = x + 14 + b.width > W - 8 ? x - 14 - b.width : x + 14;
+  tip.style.left = Math.max(8, Math.min(left, W - 8 - b.width)) + 'px';
+  tip.style.top = Math.max(8, Math.min(y + 14, H - 8 - b.height)) + 'px';
+}
+const hideTip = () => { tip.hidden = true; };
+addEventListener('scroll', hideTip, { passive: true });
+addEventListener('keydown', e => { if (e.key === 'Escape') hideTip(); });
+
+/* 当たり判定。マウスとキーボードで同じ内容を出し、グラフ内は矢印キーで移動する */
+function bindHit(node, { enter, leave, click }) {
+  node.addEventListener('pointermove', e => enter(e.clientX, e.clientY));
+  node.addEventListener('pointerleave', () => { leave(); hideTip(); });
+  node.addEventListener('focus', () => {
+    if (!node.matches(':focus-visible')) return;
+    const b = node.getBoundingClientRect(); enter(b.left + b.width / 2, b.top + Math.min(b.height / 2, 60), true);
+  });
+  node.addEventListener('blur', () => { leave(); hideTip(); });
+  if (click) node.addEventListener('click', click);
+  node.addEventListener('keydown', e => {
+    if (click && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); click(); return; }
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const all = [...node.ownerSVGElement.querySelectorAll('.hit')], to = all[all.indexOf(node) + d];
+    if (to) { node.setAttribute('tabindex', -1); to.setAttribute('tabindex', 0); to.focus(); }
+  });
+}
+
+/* ===== 月を横軸にした図の共通部分 ===== */
+function monthFrame(box, H, max, label) {
+  const { months } = S.model, W = box.clientWidth;
+  const s = scale(max), L = Math.max(...s.ticks.map(t => textW(tick(t)))) + 12, T = 24, B = 40, R = 6;
+  const band = (W - L - R) / months.length, y = v => T + (H - T - B) * (1 - Math.max(0, v) / s.top), cx = i => L + band * (i + .5);
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'group', 'aria-label': label });
+  const sel = months.indexOf(S.month);
+  root.append(svg('rect', { x: L + band * sel, y: T - 20, width: band, height: H - T - B + 20, rx: 4, fill: 'var(--wash)' }));
+  for (const t of s.ticks) {
+    root.append(svg('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: t ? 'var(--grid)' : 'var(--axis)' }),
+      svg('text', { x: L - 8, y: y(t) + 4, 'text-anchor': 'end' }, tick(t)));
+  }
+  // ラベルが重ならない間隔に間引く。年は、最初に表示するラベルと年が変わったラベルにだけ添える
+  const every = Math.ceil((textW('12月', true) + 6) / band);
+  let year = '', yearX = -Infinity;
+  months.forEach((m, i) => {
+    if ((months.length - 1 - i) % every) return;
+    root.append(svg('text', { x: cx(i), y: H - B + 17, 'text-anchor': 'middle', class: i === sel ? 'strong' : '' }, `${+m.slice(5)}月`));
+    if (m.slice(0, 4) !== year && cx(i) - yearX > 44) {
+      year = m.slice(0, 4); yearX = cx(i);
+      root.append(svg('text', { x: Math.max(cx(i), L + 8), y: H - B + 33, 'text-anchor': 'middle' }, year + '年'));
+    }
+  });
+  // 選択した月の金額ラベル。ラベルの幅に掛かる範囲で一番高いところの上に置き、隣の棒や線と重ねない
+  const caption = (text, heightAt, gap) => {
+    const w = textW(text, true) / 2, x = Math.min(Math.max(cx(sel), L + w), W - w);
+    let top = heightAt(cx(sel));
+    for (let px = x - w - 3; px <= x + w + 3; px += 2) top = Math.max(top, heightAt(px));
+    root.append(svg('text', { x, y: y(top) - gap, 'text-anchor': 'middle', class: 'strong cap' }, text));
+  };
+  const hits = (key, tipFor, onEnter, onLeave) => months.forEach((m, i) => {
+    const r = svg('rect', { x: L + band * i, y: T - 20, width: band, height: H - T - B + 20, class: 'hit', role: 'button',
+      tabindex: i === sel ? 0 : -1, 'data-key': `${key}:${m}`, 'aria-pressed': i === sel, 'aria-label': `${jm(m)} ${yen(total(m, active()))}` });
+    bindHit(r, { enter: (px, py, kb) => { onEnter(i); showTip(px, py, jm(m), tipFor(m, i, kb ? null : py - root.getBoundingClientRect().top)); }, leave: onLeave, click: () => { S.month = m; render(); } });
+    root.append(r);
+  });
+  return { root, y, cx, band, L, T, B, sel, hits, caption };
+}
+
+/* ===== 図1: 支出合計の推移 ===== */
+function drawTrend(box, cats) {
+  const { months } = S.model, v = months.map(m => total(m, cats)), H = 240;
+  const f = monthFrame(box, H, Math.max(...v), '月ごとの支出合計の折れ線グラフ'), { root, y, cx, sel } = f;
+  const line = v.map((a, i) => `${i ? 'L' : 'M'}${cx(i)},${y(a)}`).join('');
+  root.append(svg('path', { d: `${line}L${cx(v.length - 1)},${y(0)}L${cx(0)},${y(0)}Z`, fill: 'var(--total)', 'fill-opacity': .1 }));
+  const path = svg('path', { d: line, stroke: 'var(--total)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+  path.style.fill = 'none';
+  const cross = svg('line', { y1: f.T - 20, y2: H - f.B, stroke: 'var(--axis)', visibility: 'hidden' });
+  const dot = i => svg('circle', { cx: cx(i), cy: y(v[i]), r: 5, fill: 'var(--total)', stroke: 'var(--surface)', 'stroke-width': 2 });
+  const hover = dot(sel); hover.setAttribute('visibility', 'hidden');
+  root.append(cross, path, dot(sel), hover);
+  f.caption(yen(v[sel]), px => { // 折れ線の、横位置pxでの高さ
+    const p = Math.min(Math.max((px - cx(0)) / f.band, 0), v.length - 1), i = Math.floor(p), next = v[i + 1] ?? v[i];
+    return v[i] + (next - v[i]) * (p - i);
+  }, 11);
+  f.hits('t', (m, i) => {
+    const rows = [{ name: '支出合計', value: yen(v[i]), color: 'var(--total)' }];
+    if (i) rows.push({ name: '前月との差', value: signed(v[i] - v[i - 1]) });
+    return rows;
+  }, i => {
+    for (const [k, a] of [['x1', cx(i)], ['x2', cx(i)], ['visibility', 'visible']]) cross.setAttribute(k, a);
+    for (const [k, a] of [['cx', cx(i)], ['cy', y(v[i])], ['visibility', 'visible']]) hover.setAttribute(k, a);
+  }, () => { cross.setAttribute('visibility', 'hidden'); hover.setAttribute('visibility', 'hidden'); });
+  box.append(root);
+}
+
+/* ===== 図2: 項目別内訳の積み上げ棒 ===== */
+function drawStack(box, cats) {
+  const { months } = S.model, pos = months.map(m => cats.reduce((s, c) => s + Math.max(0, amt(m, c)), 0)), H = 320;
+  const f = monthFrame(box, H, Math.max(...pos), '月ごとの項目別内訳の積み上げ棒グラフ'), { root, y, cx, band, sel } = f;
+  const w = Math.max(1, Math.min(24, band - Math.min(6, band * .3))), segs = [];
+  const groups = months.map((m, i) => {
+    const g = svg('g'), parts = cats.filter(c => amt(m, c) > 0); let sum = 0; segs[i] = [];
+    parts.forEach((c, k) => {
+      const bottom = y(sum), top = y(sum += amt(m, c)), isTop = k === parts.length - 1;
+      segs[i].push({ c, top, bottom });
+      const y0 = bottom - (k ? 1 : 0), y1 = Math.min(top + (isTop ? 0 : 1), y0 - .5); // 区切りの隙間は2px
+      const r = isTop ? Math.min(4, w / 2, y0 - y1) : 0, x = cx(i) - w / 2;
+      g.append(svg('path', { d: `M${x},${y0}V${y1 + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y0}Z`, fill: c.color, class: 'mark' }));
+    });
+    root.append(g); return g;
+  });
+  f.caption(yen(total(S.month, cats)), px => pos[Math.floor((px - f.L) / band)] ?? 0, 7);
+  const clear = () => { root.classList.remove('dim'); root.querySelectorAll('.on').forEach(e => e.classList.remove('on')); };
+  f.hits('s', (m, i, py) => {
+    const hit = py === null ? null : segs[i].find(s => py <= s.bottom && py >= s.top)?.c;
+    // 並びは積み上げの見た目(上から下)に合わせる
+    return [...cats].reverse().map(c => ({ name: c.name, value: yen(amt(m, c)), color: c.color, on: c === hit }))
+      .concat({ name: '合計', value: yen(total(m, cats)) });
+  }, i => { clear(); root.classList.add('dim'); groups[i].querySelectorAll('.mark').forEach(e => e.classList.add('on')); }, clear);
+  box.append(root);
+}
+
+/* ===== 図3: 選択した月の項目別割合 ===== */
+function shares(cats) {
+  const base = cats.reduce((s, c) => s + Math.max(0, amt(S.month, c)), 0);
+  return cats.map(c => ({ c, a: amt(S.month, c), p: base ? Math.max(0, amt(S.month, c)) / base : 0 })).sort((x, y) => y.a - x.a);
+}
+function drawShare(box, cats) {
+  const rows = shares(cats), W = box.clientWidth, rowH = 38, H = rows.length * rowH + 4;
+  if (!rows.some(r => r.a > 0)) return void box.append(el('p', { className: 'empty', textContent: 'この月の支出はありません。' }));
+  const L = Math.min(110, Math.max(...rows.map(r => textW(r.c.name)))) + 10, R = textW('100.0%', true) + 10, max = rows[0].p;
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'group', 'aria-label': `${jm(S.month)}の項目別割合の棒グラフ` });
+  rows.forEach(({ c, a, p }, i) => {
+    const y = i * rowH + 2, h = 20, w = p ? Math.max(1, (W - L - R) * p / max) : 0, r = Math.min(4, w), y0 = y + (rowH - h) / 2;
+    root.append(svg('text', { x: L - 10, y: y + rowH / 2 + 4, 'text-anchor': 'end' }, fit(c.name, L - 10)));
+    const bar = svg('path', { d: `M${L},${y0}h${w - r}q${r},0 ${r},${r}v${h - 2 * r}q0,${r} ${-r},${r}h${r - w}Z`, fill: c.color, class: 'mark' });
+    root.append(bar, svg('text', { x: L + w + 6, y: y + rowH / 2 + 4, class: 'strong' }, pct(p)));
+    const hit = svg('rect', { x: 0, y, width: W, height: rowH, class: 'hit plain', role: 'img', tabindex: i ? -1 : 0, 'data-key': 'p:' + c.name, 'aria-label': `${c.name} ${pct(p)} ${yen(a)}` });
+    bindHit(hit, {
+      enter: (px, py) => { root.classList.add('dim'); bar.classList.add('on'); showTip(px, py, `${jm(S.month)} ${c.name}`, [{ name: '割合', value: pct(p), color: c.color }, { name: '金額', value: yen(a) }]); },
+      leave: () => { root.classList.remove('dim'); bar.classList.remove('on'); } });
+    root.append(hit);
+  });
+  root.append(svg('line', { x1: L, x2: L, y1: 0, y2: H, stroke: 'var(--axis)' }));
+  box.append(root);
+}
+
+/* ===== 表 ===== */
+function table(box, head, rows) {
+  const th = (s, scope) => el('th', { scope, textContent: s });
+  const t = el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => th(h, 'col')))),
+    el('tbody', {}, ...rows.map(r => el('tr', { className: r.sel ? 'sel' : '' }, th(r.cells[0], 'row'), ...r.cells.slice(1).map(c => el('td', { textContent: c }))))));
+  box.append(el('div', { className: 'tw', tabIndex: 0, role: 'region', 'aria-label': '表(横にスクロールできます)' }, t));
+}
+
+/* ===== 画面全体の描画 ===== */
+function renderKpis(cats, filtered) {
+  const { months, income } = S.model, i = months.indexOf(S.month), now = total(S.month, cats);
+  $('k1l').textContent = `${jm(S.month)}の支出`;
+  $('k1').textContent = yen(now);
+  $('k1s').textContent = filtered ? `絞り込み中: ${S.model.cats.length}項目中${cats.length}項目の合計` : '全項目の合計';
+  const k2 = $('k2'); k2.className = 'val';
+  if (!i) { k2.textContent = '—'; $('k2s').textContent = '前月のデータがありません'; }
+  else {
+    const prev = total(months[i - 1], cats), d = now - prev;
+    k2.textContent = d ? `${d > 0 ? '▲' : '▼'} ${prev > 0 ? pct(Math.abs(d) / prev) : yen(Math.abs(d))} ${d > 0 ? '増' : '減'}` : '同額';
+    if (d) k2.classList.add(d > 0 ? 'bad' : 'good');
+    $('k2s').textContent = `${signed(d)}(前月 ${yen(prev)})`;
+  }
+  const inc = income.get(S.month), all = total(S.month, S.model.cats), bal = inc - all, k3 = $('k3');
+  k3.className = 'val' + (bal < 0 ? ' bad' : '');
+  k3.textContent = `${signed(bal)}${bal < 0 ? ' 赤字' : bal > 0 ? ' 黒字' : ''}`;
+  $('k3s').textContent = `収入 ${yen(inc)} − 支出 ${yen(all)}`;
+}
+function render() {
+  const key = document.activeElement?.dataset?.key;
+  hideTip();
+  const { months, cats: all, income } = S.model, cats = active(), filtered = cats.length < all.length, i = months.indexOf(S.month);
+  $('source').textContent = S.source;
+  $('month').replaceChildren(...[...months].reverse().map(m => el('option', { value: m, textContent: jm(m), selected: m === S.month })));
+  $('prev').disabled = i === 0; $('next').disabled = i === months.length - 1;
+  const swatch = c => { const s = el('span', { className: 'sw' }); s.style.background = c.color; return s; };
+  $('chips').replaceChildren(...all.map(c => {
+    const b = el('button', { className: 'chip', 'aria-pressed': S.on.has(c.name), 'data-key': 'c:' + c.name, title: c.name }, swatch(c), el('span', { textContent: c.name }));
+    b.onclick = () => { S.on.has(c.name) ? S.on.delete(c.name) : S.on.add(c.name); render(); };
+    return b;
+  }), (() => {
+    const b = el('button', { className: 'link', 'data-key': 'all', textContent: filtered ? 'すべて選択' : 'すべて解除' });
+    b.onclick = () => { S.on = new Set(filtered ? all.map(c => c.name) : []); render(); };
+    return b;
+  })());
+  $('vChart').setAttribute('aria-pressed', S.view === 'chart'); $('vTable').setAttribute('aria-pressed', S.view === 'table');
+  renderKpis(cats, filtered);
+  const scope = filtered ? '選択中の項目の合計' : '全項目の合計';
+  $('c1s').textContent = scope + (S.view === 'chart' ? '。月をクリックすると、その月を選択します' : '');
+  $('c3t').textContent = `${jm(S.month)}の項目別割合`;
+  $('c3s').textContent = `${scope}を100%とした割合`;
+  $('legend').hidden = S.view === 'table' || !cats.length;
+  $('legend').replaceChildren(...cats.map(c => el('span', { title: c.name }, swatch(c), el('span', { textContent: c.name }))));
+
+  document.querySelector('.charts').classList.toggle('tables', S.view === 'table');
+  const boxes = [$('c1'), $('c2'), $('c3')]; boxes.forEach(b => b.replaceChildren());
+  if (!cats.length) boxes.forEach(b => b.append(el('p', { className: 'empty', textContent: all.length ? '項目が選ばれていません。上のボタンで選んでください。' : '支出のデータがありません。' })));
+  else if (S.view === 'chart') { drawTrend(boxes[0], cats); drawStack(boxes[1], cats); drawShare(boxes[2], cats); }
+  else {
+    table(boxes[0], ['月', '支出', '前月との差', '収入', '収支(全項目)'], months.map((m, k) => ({ sel: m === S.month, cells: [jm(m), yen(total(m, cats)),
+      k ? signed(total(m, cats) - total(months[k - 1], cats)) : '—', yen(income.get(m)), signed(income.get(m) - total(m, all))] })));
+    table(boxes[1], ['月', ...cats.map(c => c.name), '合計'], months.map(m => ({ sel: m === S.month, cells: [jm(m), ...cats.map(c => yen(amt(m, c))), yen(total(m, cats))] })));
+    table(boxes[2], ['項目', '金額', '割合'], shares(cats).map(r => ({ cells: [r.c.name, yen(r.a), pct(r.p)] })));
+  }
+  if (key) [...document.querySelectorAll('[data-key]')].find(e => e.dataset.key === key)?.focus({ preventScroll: true });
+}
+
+/* ===== 読み込みと操作 ===== */
+function notice(text, err) { const n = $('notice'); n.textContent = text; n.hidden = !text; n.className = err ? 'err' : ''; }
+function load(rows, source, notes = []) {
+  const model = buildModel(rows);
+  Object.assign(S, { model, source, month: model.months.at(-1), on: new Set(model.cats.map(c => c.name)) });
+  notice([...notes, ...model.notes].join('\n'));
+  render();
+}
+function loadSample() { $('reset').hidden = true; load(sampleRows(), '架空のサンプルデータを表示中'); }
+async function loadFile(file) {
+  try {
+    const { rows, bad } = parseCSV(decode(await file.arrayBuffer()));
+    const notes = [`${rows.length.toLocaleString('ja-JP')}行を読み込みました。`];
+    if (bad.length) notes.push(`読み取れなかった${bad.length}行は除きました(${bad.slice(0, 5).join('、')}${bad.length > 5 ? '…' : ''}行目)。`);
+    load(rows, `${file.name} を表示中`, notes);
+    $('reset').hidden = false;
+  } catch (e) { notice(`「${file.name}」を読み込めませんでした。${e.message}\n表示中のデータはそのままです。`, true); }
+}
+$('file').onchange = e => { const f = e.target.files[0]; if (f) loadFile(f); e.target.value = ''; };
+$('reset').onclick = loadSample;
+$('month').onchange = e => { S.month = e.target.value; render(); };
+const step = d => { const { months } = S.model; S.month = months[months.indexOf(S.month) + d] || S.month; render(); };
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+$('vChart').onclick = () => { S.view = 'chart'; render(); };
+$('vTable').onclick = () => { S.view = 'table'; render(); };
+
+const hasFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragover', e => { if (hasFile(e)) { e.preventDefault(); $('drop').hidden = false; } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').hidden = true; });
+addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); $('drop').hidden = true; if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); });
+
+loadSample();
+let width = 0;
+new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (width && w !== width) render(); width = w; }).observe(document.querySelector('main'));
+</script>
+</body>
+</html>
