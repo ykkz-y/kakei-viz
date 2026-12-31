@@ -1,3 +1,4 @@
 # 実際の家計データを誤ってコミットしないため、CSVは架空のサンプル以外すべて無視する
 *.[cC][sS][vV]
 !/sample.csv
+!/sample-balance.csv

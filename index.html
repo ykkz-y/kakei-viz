@@ -67,6 +67,10 @@ button:disabled { opacity: .4; cursor: default; }
 .cover .tabs button:focus-visible { outline-offset: -4px; }
 .cover .tabs button[aria-pressed="true"]:focus-visible { outline-color: var(--focus); }
 
+.cover .seg button { padding: 5px 20px; }
+.cover .seg button[aria-pressed="true"], .cover .seg button[aria-pressed="true"]:hover { background: var(--surface); color: var(--ink); border-color: var(--surface); font-weight: 700; }
+.cover .seg button:focus-visible { position: relative; z-index: 1; }
+
 /* 用紙 */
 .sheet { background: var(--surface); border-radius: 4px; padding: 24px 32px 28px; }
 #notice { margin-bottom: 20px; padding: 2px 0 2px 12px; border-left: 3px solid var(--rule); white-space: pre-line; overflow-wrap: anywhere; }
@@ -97,6 +101,8 @@ button:disabled { opacity: .4; cursor: default; }
 .close .bal { border-top: 1px solid var(--rule); border-bottom: 4px double var(--rule); padding: 8px 0; font-weight: 700; }
 .close .bal dd { font-size: 24px; line-height: 1.3; }
 
+.recon { max-width: 480px; margin-top: 8px; }
+
 .charts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 40px 48px; }
 .charts.tables { grid-template-columns: minmax(0, 1fr); }
 .charts > div { border-top: 1px solid var(--rule); padding-top: 14px; min-width: 0; }
@@ -104,6 +110,8 @@ button:disabled { opacity: .4; cursor: default; }
 .plot { margin-top: 14px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: var(--ink2); font-size: 12px; }
 .legend > span { display: inline-flex; gap: 6px; align-items: center; }
+.plot h3 { margin: 0 0 4px; font-size: 14px; }
+.plot h3:not(:first-child) { margin-top: 20px; }
 .empty { padding: 40px 0; color: var(--ink2); }
 .note { margin-top: 36px; max-width: 72ch; }
 
@@ -159,8 +167,11 @@ tr.sel > * { background: var(--wash); font-weight: 700; }
         <h1>家計の可視化</h1>
         <p class="sub" id="source"></p>
       </div>
+      <div class="seg" role="group" aria-label="見る内容の切り替え">
+        <button id="mFlow">収支</button><button id="mBal">資産負債</button>
+      </div>
       <div class="actions">
-        <label class="filebtn">CSVを読み込む<input type="file" id="file" accept=".csv,text/csv"></label>
+        <label class="filebtn">CSVを読み込む<input type="file" id="file" accept=".csv,text/csv" multiple></label>
         <button id="reset" hidden>サンプルに戻す</button>
       </div>
     </div>
@@ -175,7 +186,7 @@ tr.sel > * { background: var(--wash); font-weight: 700; }
   <div class="sheet">
     <div id="notice" role="status" hidden></div>
     <div class="filters">
-      <div class="chips" role="group" aria-label="項目の絞り込み" id="chips"></div>
+      <div class="chips" role="group" id="chips"></div>
       <div class="seg" role="group" aria-label="表示の切り替え">
         <button id="vChart" aria-pressed="true">グラフ</button><button id="vTable" aria-pressed="false">表</button>
       </div>
@@ -189,18 +200,19 @@ tr.sel > * { background: var(--wash); font-weight: 700; }
         <p class="sub" id="k1s"></p>
       </div>
       <dl class="close">
-        <div><dt>収入</dt><dd id="k3i"></dd></div>
-        <div><dt>支出(全項目)</dt><dd id="k3o"></dd></div>
-        <div class="bal"><dt>収支</dt><dd id="k3"></dd></div>
+        <div><dt id="k3il"></dt><dd id="k3i"></dd></div>
+        <div><dt id="k3ol"></dt><dd id="k3o"></dd></div>
+        <div class="bal"><dt id="k3l"></dt><dd id="k3"></dd></div>
       </dl>
     </section>
 
     <section class="charts">
-      <div class="wide"><h2>月ごとの支出合計</h2><p class="sub" id="c1s"></p><div class="plot" id="c1"></div></div>
-      <div><h2>月ごとの項目別内訳</h2><div class="legend" id="legend"></div><div class="plot" id="c2"></div></div>
+      <div class="wide"><h2 id="c1t"></h2><p class="sub" id="c1s"></p><div class="plot" id="c1"></div></div>
+      <div><h2 id="c2t"></h2><div class="legend" id="legend"></div><div class="plot" id="c2"></div></div>
       <div><h2 id="c3t"></h2><p class="sub" id="c3s"></p><div class="plot" id="c3"></div></div>
+      <div class="wide" id="c4box"><h2 id="c4t"></h2><p class="sub" id="c4s"></p><div class="plot" id="c4"></div></div>
     </section>
-    <p class="sub note">CSVは画面へのドラッグ&amp;ドロップでも読み込めます。列は「日付, 項目, 金額, メモ」で、項目が「収入」の行を収入として数えます。データはこのブラウザ内だけで処理し、保存も送信もしません。</p>
+    <p class="sub note" id="note"></p>
   </div>
 </main>
 <div id="tip" role="tooltip" hidden></div>
@@ -235,6 +247,21 @@ function sampleRows() {
   return rows.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 }
 
+/* 架空の残高(sample-balance.csv と同じ内容)。各月末の値で、増減は上の収支とつじつまが合う */
+function sampleBalances() {
+  const spec = [
+    ['資産', '預金', 'A銀行', [1172800,1168400,1109900,1112000,1115000,1341000,1350600,1292400,1270600,1281900,1283800,1522000]],
+    ['資産', '預金', 'B銀行', [600000,600000,600000,600000,600000,750000,750000,750000,750000,750000,750000,900000]],
+    ['資産', '投資', '投資信託', [859800,882900,931400,967000,973800,1021300,1062500,1058500,1116000,1156000,1180200,1230300]],
+    ['資産', '年金', '確定拠出年金', [445100,455000,472700,486400,491400,508700,524100,526000,546200,561100,571400,589200]],
+    ['負債', 'ローン', '奨学金', [1405000,1390000,1375000,1360000,1345000,1330000,1315000,1300000,1285000,1270000,1255000,1240000]],
+    ['負債', 'ローン', '自動車ローン', [620000,600000,580000,560000,540000,520000,500000,480000,460000,440000,420000,400000]],
+    ['負債', 'カード', 'カード未払い', [52300,48100,61400,50800,66200,49700,58900,83600,54100,56700,51900,92400]],
+  ];
+  return Array.from({ length: 12 }, (_, m) => spec.map(([side, kind, name, v]) =>
+    ({ date: `2026-${String(m + 1).padStart(2, '0')}-${new Date(2026, m + 1, 0).getDate()}`, side, kind, name, amount: v[m] }))).flat();
+}
+
 /* ===== CSV ===== */
 function splitCSV(text) {
   const out = []; let row = [], cell = '', quoted = false, line = 1, start = 1;
@@ -267,26 +294,37 @@ function parseAmount(s) {
   const t = s.normalize('NFKC').replace(/[¥\\円,\s]/g, '').replace(/^[−▲△‐–]/, '-');
   return /^[-+]?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
 }
-function parseCSV(text) {
+const FORMATS = {
+  flow: { cols: ['日付', '項目', '金額', 'メモ'], need: ['日付', '項目', '金額'],
+    row([date, cat, amount, memo]) { return parseDate(date) && cat && parseAmount(amount) !== null && { date: parseDate(date), cat, amount: parseAmount(amount), memo }; } },
+  balance: { cols: ['日付', '区分', '種類', '名前', '残高'], need: ['日付', '区分', '種類', '名前', '残高'],
+    row([date, side, kind, name, amount]) {
+      side = side.normalize('NFKC');
+      return parseDate(date) && (side === ASSET || side === DEBT) && (kind || name) && parseAmount(amount) !== null
+        && { date: parseDate(date), side, kind: kind || OTHER, name: name || kind, amount: parseAmount(amount) };
+    } },
+};
+function parseCSV(text) { // 収支か残高かは、見出し(なければ1行目の区分)で見分ける
   const lines = splitCSV(text);
   if (!lines.length) throw new Error('ファイルが空です。');
-  let col = [0, 1, 2, 3];
-  const head = lines[0].cells.map(c => c.trim());
-  if (parseDate(head[0]) === null && head.includes('日付')) {
-    col = ['日付', '項目', '金額', 'メモ'].map(n => head.indexOf(n));
-    const missing = ['日付', '項目', '金額'].filter((_, i) => col[i] < 0);
+  const head = lines[0].cells.map(c => c.trim()), has = n => head.includes(n);
+  const headed = parseDate(head[0]) === null && has('日付');
+  const isBalance = headed ? !(has('項目') && has('金額')) && (has('区分') || has('残高')) : head.length >= 5 && [ASSET, DEBT].includes(head[1]);
+  const type = isBalance ? 'balance' : 'flow', { cols, need, row } = FORMATS[type];
+  let col = cols.map((_, i) => i);
+  if (headed) {
+    col = cols.map(n => head.indexOf(n));
+    const missing = need.filter(n => !has(n));
     if (missing.length) throw new Error(`見出しに「${missing.join('」「')}」の列がありません。`);
     lines.shift();
   }
   const rows = [], bad = [];
   for (const { line, cells } of lines) {
-    const get = i => (cells[col[i]] ?? '').trim();
-    const date = parseDate(get(0)), cat = get(1), amount = parseAmount(get(2));
-    if (!date || !cat || amount === null) bad.push(line);
-    else rows.push({ date, cat, amount, memo: get(3) });
+    const r = row(col.map(i => (cells[i] ?? '').trim()));
+    if (r) rows.push(r); else bad.push(line);
   }
-  if (!rows.length) throw new Error('読み取れる行がありません。列は「日付, 項目, 金額, メモ」、日付は 2026-01-31 の形式にしてください。');
-  return { rows, bad };
+  if (!rows.length) throw new Error(`読み取れる行がありません。列は「${cols.join(', ')}」、日付は 2026-01-31 の形式にしてください。`);
+  return { type, rows, bad };
 }
 function decode(buf) { // UTF-8として不正なら、Excelで多いShift_JISとみなす
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
@@ -294,7 +332,7 @@ function decode(buf) { // UTF-8として不正なら、Excelで多いShift_JIS�
 }
 
 /* ===== 集計 ===== */
-const INCOME = '収入', OTHER = 'その他', MAX_CATS = 8, MAX_MONTHS = 60;
+const INCOME = '収入', OTHER = 'その他', ASSET = '資産', DEBT = '負債', MAX_CATS = 8, MAX_ASSETS = 5, MAX_DEBTS = 3, MAX_MONTHS = 60;
 const ORDER = ['食費', '住居', '光熱費', '交通', '娯楽', '日用品'];
 const monthNo = ym => +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1;
 const monthKey = n => `${Math.floor(n / 12)}-${String(n % 12 + 1).padStart(2, '0')}`;
@@ -336,20 +374,87 @@ function buildModel(rows) {
     map.set(c, (map.get(c) || 0) + r.amount);
   }
   if (negative) notes.push('マイナスの支出は返金として差し引いています。差し引き後もマイナスの項目は、グラフには描かれません(表には出ます)。');
-  return { months, cats, spend, income, notes };
+  return { months, cats, amounts: spend, income, notes };
+}
+
+// 残高のモデル。amounts は月末時点の種類別残高で、負債も正の数で持ち、合計するときに sign を掛ける
+function buildBalance(rows) {
+  const notes = [];
+  const debts = rows.filter(r => r.side === DEBT && r.amount);
+  if (debts.length && debts.every(r => r.amount < 0)) {
+    rows = rows.map(r => r.side === DEBT ? { ...r, amount: Math.abs(r.amount) } : r);
+    notes.push('負債の残高がすべてマイナスで書かれているため、プラスに読み替えました。');
+  }
+  const nums = rows.map(r => monthNo(r.date));
+  const last = nums.reduce((a, b) => Math.max(a, b)), first0 = nums.reduce((a, b) => Math.min(a, b));
+  const first = Math.max(first0, last - MAX_MONTHS + 1);
+  if (first > first0) notes.push(`期間が長いため、直近${MAX_MONTHS}か月だけを表示しています。`);
+
+  // 口座ごとに、その月で一番新しい記録を月末の残高とみなす。同じ日に複数あれば後の行を使う
+  const accounts = new Map();
+  let same = 0;
+  for (const r of rows) {
+    const key = JSON.stringify([r.side, r.kind, r.name]), n = monthNo(r.date);
+    if (!accounts.has(key)) accounts.set(key, { side: r.side, kind: r.kind, name: r.name, records: new Map() });
+    const rec = accounts.get(key).records, old = rec.get(n);
+    if (old?.date === r.date) same++;
+    if (!old || r.date >= old.date) rec.set(n, r);
+  }
+  if (same) notes.push(`同じ日・同じ口座の残高が重なっていた${same}行は、後の行の値を使いました。`);
+
+  const months = [], balances = new Map(); // balances: 月 → [{ account, date, amount }]
+  const latest = new Map(), carried = new Set();
+  for (let n = first0; n <= last; n++) {
+    for (const a of accounts.values()) {
+      if (a.records.has(n)) latest.set(a, a.records.get(n));
+      else if (n >= first && latest.get(a)?.amount) carried.add(a.name);
+    }
+    if (n < first) continue;
+    months.push(monthKey(n));
+    balances.set(monthKey(n), [...latest].map(([account, r]) => ({ account, date: r.date, amount: r.amount })));
+  }
+  if (carried.size) notes.push(`記録のない月は、直前の残高を引き継いでいます: ${[...carried].join('、')}(なくなった口座は残高 0 の行を足してください)`);
+
+  // 色は種類に固定。資産と負債で色の枠を分け、入りきらない種類はそれぞれの「その他」にまとめる
+  const cats = [], catOf = new Map();
+  for (const [side, sign, max, slot] of [[ASSET, 1, MAX_ASSETS, 1], [DEBT, -1, MAX_DEBTS, MAX_ASSETS + 1]]) {
+    const sums = new Map();
+    for (const list of balances.values()) for (const { account: a, amount } of list) if (a.side === side) sums.set(a.kind, (sums.get(a.kind) || 0) + amount);
+    let kinds = [...sums.keys()].filter(k => k !== OTHER), folded = [];
+    if (kinds.length + (sums.has(OTHER) ? 1 : 0) > max) {
+      const keep = new Set([...kinds].sort((a, b) => sums.get(b) - sums.get(a)).slice(0, max - 1));
+      folded = kinds.filter(k => !keep.has(k)); kinds = kinds.filter(k => keep.has(k));
+      notes.push(`${side}の種類が多いため、残高の小さい${folded.length}種類を「その他」にまとめました: ${folded.join('、')}`);
+    }
+    if (folded.length || sums.has(OTHER)) kinds.push(OTHER);
+    const taken = new Set(cats.map(c => c.name));
+    kinds.forEach((k, i) => cats.push({ name: taken.has(k) ? `${k}(${side})` : k, kind: k, side, sign, color: `var(--s${slot + i})` }));
+    for (const a of accounts.values()) if (a.side === side) catOf.set(a, cats.find(c => c.side === side && c.kind === (folded.includes(a.kind) ? OTHER : a.kind)));
+  }
+  const amounts = new Map();
+  for (const [m, list] of balances) {
+    const map = new Map();
+    for (const b of list) { b.cat = catOf.get(b.account); map.set(b.cat.name, (map.get(b.cat.name) || 0) + b.amount); }
+    amounts.set(m, map);
+  }
+  if ([...amounts.values()].some(map => [...map.values()].some(v => v < 0))) notes.push('残高がマイナスの種類は、内訳のグラフには描かれません(合計と表には入ります)。');
+  return { months, cats, amounts, balances, notes };
 }
 
 /* ===== 状態と小道具 ===== */
 const $ = id => document.getElementById(id);
-const S = { model: null, month: '', on: new Set(), view: 'chart', source: '' };
+// data.flow が収支、data.balance が残高。それぞれ { model, source, own, on, note } で、own は利用者のCSVかどうか
+const S = { mode: 'flow', data: {}, month: '', view: 'chart', get model() { return this.data[this.mode].model; }, get on() { return this.data[this.mode].on; } };
 const yen = n => (n < 0 ? '−' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP');
 const signed = n => (n > 0 ? '+' : '') + yen(n);
 const pct = x => (x * 100).toFixed(1) + '%';
 const jm = ym => `${+ym.slice(0, 4)}年${+ym.slice(5)}月`;
-const tick = v => v >= 10000 || v === 0 ? (v ? (v / 10000).toLocaleString('ja-JP') + '万' : '0') : v.toLocaleString('ja-JP');
-const amt = (m, c) => S.model.spend.get(m)?.get(c.name) || 0;
+const tick = v => v < 0 ? '−' + tick(-v) : v >= 10000 || v === 0 ? (v ? (v / 10000).toLocaleString('ja-JP') + '万' : '0') : v.toLocaleString('ja-JP');
+const amt = (m, c) => S.model.amounts.get(m)?.get(c.name) || 0;
 const active = () => S.model.cats.filter(c => S.on.has(c.name));
-const total = (m, cats) => cats.reduce((s, c) => s + amt(m, c), 0);
+const sumOf = (model, m, cats) => cats.reduce((s, c) => s + (c.sign ?? 1) * (model.amounts.get(m)?.get(c.name) || 0), 0);
+const total = (m, cats) => sumOf(S.model, m, cats);
+const sideSum = (m, cats, side) => cats.reduce((s, c) => s + (c.side === side ? amt(m, c) : 0), 0);
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -367,11 +472,11 @@ const ruler = svg('text'), rulerBox = svg('svg', { width: 1, height: 1, 'aria-hi
 rulerBox.append(ruler); document.body.append(rulerBox);
 function textW(s, bold) { ruler.setAttribute('class', bold ? 'strong' : ''); ruler.textContent = s; return ruler.getComputedTextLength(); }
 function fit(s, w) { if (textW(s) <= w) return s; while (s && textW(s + '…') > w) s = s.slice(0, -1); return s + '…'; }
-function scale(max) { // 切りのよい目盛り
-  if (!(max > 0)) return { top: 1, ticks: [0] };
-  const raw = max / 4, p = 10 ** Math.floor(Math.log10(raw)), step = Math.max(1, [1, 2, 5, 10].find(k => k * p >= raw) * p);
-  const n = Math.ceil(max / step - 1e-9);
-  return { top: n * step, ticks: Array.from({ length: n + 1 }, (_, i) => i * step) };
+function scale(max, min = 0) { // 切りのよい目盛り
+  if (!(max > min)) return { bottom: min, top: min + 1, ticks: [min] };
+  const raw = (max - min) / 4, p = 10 ** Math.floor(Math.log10(raw)), step = Math.max(1, [1, 2, 5, 10].find(k => k * p >= raw) * p);
+  const lo = Math.floor(min / step + 1e-9), hi = Math.ceil(max / step - 1e-9);
+  return { bottom: lo * step, top: hi * step, ticks: Array.from({ length: hi - lo + 1 }, (_, i) => (lo + i) * step) };
 }
 
 /* ===== ツールチップ ===== */
@@ -412,10 +517,10 @@ function bindHit(node, { enter, leave, click }) {
 }
 
 /* ===== 月を横軸にした図の共通部分 ===== */
-function monthFrame(box, H, max, label) {
+function monthFrame(box, H, max, label, min = 0) {
   const { months } = S.model, W = box.clientWidth;
-  const s = scale(max), L = Math.max(...s.ticks.map(t => textW(tick(t)))) + 12, T = 24, B = 40, R = 6;
-  const band = (W - L - R) / months.length, y = v => T + (H - T - B) * (1 - Math.max(0, v) / s.top), cx = i => L + band * (i + .5);
+  const s = scale(max, min), L = Math.max(...s.ticks.map(t => textW(tick(t)))) + 12, T = 24, B = 40, R = 6;
+  const band = (W - L - R) / months.length, y = v => T + (H - T - B) * (1 - (Math.max(s.bottom, v) - s.bottom) / (s.top - s.bottom)), cx = i => L + band * (i + .5);
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'group', 'aria-label': label });
   const sel = months.indexOf(S.month);
   root.append(svg('rect', { x: L + band * sel, y: T - 20, width: band, height: H - T - B + 20, rx: 4, fill: 'var(--wash)' }));
@@ -428,7 +533,8 @@ function monthFrame(box, H, max, label) {
   let year = '', yearX = -Infinity;
   months.forEach((m, i) => {
     if ((months.length - 1 - i) % every) return;
-    root.append(svg('text', { x: cx(i), y: H - B + 17, 'text-anchor': 'middle', class: i === sel ? 'strong' : '' }, `${+m.slice(5)}月`));
+    const name = `${+m.slice(5)}月`, x = Math.min(cx(i), W - textW(name, i === sel) / 2); // 月数が多いと右端のラベルがはみ出すので、図の中に収める
+    root.append(svg('text', { x, y: H - B + 17, 'text-anchor': 'middle', class: i === sel ? 'strong' : '' }, name));
     if (m.slice(0, 4) !== year && cx(i) - yearX > 44) {
       year = m.slice(0, 4); yearX = cx(i);
       root.append(svg('text', { x: Math.max(cx(i), L + 8), y: H - B + 33, 'text-anchor': 'middle' }, year + '年'));
@@ -450,12 +556,21 @@ function monthFrame(box, H, max, label) {
   return { root, y, cx, band, L, T, B, sel, hits, caption };
 }
 
-/* ===== 図1: 支出合計の推移 ===== */
+/* ===== 図1: 支出合計・純資産の推移 ===== */
 function drawTrend(box, cats) {
   const { months } = S.model, v = months.map(m => total(m, cats)), H = 240;
-  const f = monthFrame(box, H, Math.max(...v), '月ごとの支出合計の折れ線グラフ'), { root, y, cx, sel } = f;
+  const bal = S.mode === 'balance', name = bal ? '純資産' : '支出合計';
+  // 純資産は残高に比べて増減が小さいので、0 が遠いときは縦軸を値の範囲に合わせる(その場合は面を塗らない)
+  let hi = Math.max(...v), lo = 0;
+  if (bal) {
+    lo = Math.min(...v);
+    const pad = Math.max(hi - lo, Math.abs(hi) * .02);
+    if (lo >= 0 && lo <= pad) lo = 0; else if (hi <= 0 && -hi <= pad) hi = 0;
+    if (hi === lo) { lo -= pad / 2; hi += pad / 2; }
+  }
+  const f = monthFrame(box, H, hi, `月ごとの${name}の折れ線グラフ`, lo), { root, y, cx, sel } = f;
   const line = v.map((a, i) => `${i ? 'L' : 'M'}${cx(i)},${y(a)}`).join('');
-  root.append(svg('path', { d: `${line}L${cx(v.length - 1)},${y(0)}L${cx(0)},${y(0)}Z`, fill: 'var(--total)', 'fill-opacity': .1 }));
+  if (!bal) root.append(svg('path', { d: `${line}L${cx(v.length - 1)},${y(0)}L${cx(0)},${y(0)}Z`, fill: 'var(--total)', 'fill-opacity': .1 }));
   const path = svg('path', { d: line, stroke: 'var(--total)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
   path.style.fill = 'none';
   const cross = svg('line', { y1: f.T - 20, y2: H - f.B, stroke: 'var(--axis)', visibility: 'hidden' });
@@ -467,7 +582,7 @@ function drawTrend(box, cats) {
     return v[i] + (next - v[i]) * (p - i);
   }, 11);
   f.hits('t', (m, i) => {
-    const rows = [{ name: '支出合計', value: yen(v[i]), color: 'var(--total)' }];
+    const rows = [{ name, value: yen(v[i]), color: 'var(--total)' }];
     if (i) rows.push({ name: '前月との差', value: signed(v[i] - v[i - 1]) });
     return rows;
   }, i => {
@@ -477,29 +592,35 @@ function drawTrend(box, cats) {
   box.append(root);
 }
 
-/* ===== 図2: 項目別内訳の積み上げ棒 ===== */
+/* ===== 図2: 内訳の積み上げ棒(負債は 0 から下へ積む) ===== */
 function drawStack(box, cats) {
-  const { months } = S.model, pos = months.map(m => cats.reduce((s, c) => s + Math.max(0, amt(m, c)), 0)), H = 320;
-  const f = monthFrame(box, H, Math.max(...pos), '月ごとの項目別内訳の積み上げ棒グラフ'), { root, y, cx, band, sel } = f;
+  const { months } = S.model, bal = S.mode === 'balance', H = 320;
+  const height = sign => months.map(m => cats.reduce((s, c) => s + ((c.sign ?? 1) === sign ? Math.max(0, amt(m, c)) : 0), 0));
+  const pos = height(1), neg = height(-1);
+  const f = monthFrame(box, H, Math.max(...pos), bal ? '月ごとの資産と負債の積み上げ棒グラフ' : '月ごとの項目別内訳の積み上げ棒グラフ', -Math.max(...neg)), { root, y, cx, band, sel } = f;
   const w = Math.max(1, Math.min(24, band - Math.min(6, band * .3))), segs = [];
   const groups = months.map((m, i) => {
-    const g = svg('g'), parts = cats.filter(c => amt(m, c) > 0); let sum = 0; segs[i] = [];
-    parts.forEach((c, k) => {
-      const bottom = y(sum), top = y(sum += amt(m, c)), isTop = k === parts.length - 1;
-      segs[i].push({ c, top, bottom });
-      const y0 = bottom - (k ? 1 : 0), y1 = Math.min(top + (isTop ? 0 : 1), y0 - .5); // 区切りの隙間は2px
-      const r = isTop ? Math.min(4, w / 2, y0 - y1) : 0, x = cx(i) - w / 2;
-      g.append(svg('path', { d: `M${x},${y0}V${y1 + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y0}Z`, fill: c.color, class: 'mark' }));
-    });
+    const g = svg('g'); segs[i] = [];
+    for (const d of [1, -1]) { // d: 積む向き(1 = 上)
+      const parts = cats.filter(c => (c.sign ?? 1) === d && amt(m, c) > 0); let sum = 0;
+      parts.forEach((c, k) => {
+        const from = y(d * sum), to = y(d * (sum += amt(m, c))), isEnd = k === parts.length - 1;
+        segs[i].push({ c, top: Math.min(from, to), bottom: Math.max(from, to) });
+        const y0 = from - d * (k || bal ? 1 : 0), len = Math.max(.5, d * (y0 - to) - (isEnd ? 0 : 1)), y1 = y0 - d * len; // 区切りの隙間は2px
+        const r = isEnd ? Math.min(4, w / 2, len) : 0, x = cx(i) - w / 2;
+        g.append(svg('path', { d: `M${x},${y0}V${y1 + d * r}q0,${-d * r} ${r},${-d * r}h${w - 2 * r}q${r},0 ${r},${d * r}V${y0}Z`, fill: c.color, class: 'mark' }));
+      });
+    }
     root.append(g); return g;
   });
-  f.caption(yen(total(S.month, cats)), px => pos[Math.floor((px - f.L) / band)] ?? 0, 7);
+  if (!bal || cats.some(c => c.side === ASSET)) f.caption(bal ? `資産 ${yen(sideSum(S.month, cats, ASSET))}` : yen(total(S.month, cats)), px => pos[Math.floor((px - f.L) / band)] ?? 0, 7);
   const clear = () => { root.classList.remove('dim'); root.querySelectorAll('.on').forEach(e => e.classList.remove('on')); };
+  // ツールチップの並びは積み上げの見た目(上から下)に合わせる
+  const listed = [...cats.filter(c => c.sign !== -1).reverse(), ...cats.filter(c => c.sign === -1)];
   f.hits('s', (m, i, py) => {
     const hit = py === null ? null : segs[i].find(s => py <= s.bottom && py >= s.top)?.c;
-    // 並びは積み上げの見た目(上から下)に合わせる
-    return [...cats].reverse().map(c => ({ name: c.name, value: yen(amt(m, c)), color: c.color, on: c === hit }))
-      .concat({ name: '合計', value: yen(total(m, cats)) });
+    return listed.map(c => ({ name: c.name, value: yen((c.sign ?? 1) * amt(m, c)), color: c.color, on: c === hit }))
+      .concat({ name: bal ? '純資産' : '合計', value: yen(total(m, cats)) });
   }, i => { clear(); root.classList.add('dim'); groups[i].querySelectorAll('.mark').forEach(e => e.classList.add('on')); }, clear);
   box.append(root);
 }
@@ -511,9 +632,9 @@ function shares(cats) {
 }
 function drawShare(box, cats) {
   const rows = shares(cats), W = box.clientWidth, rowH = 38, H = rows.length * rowH + 4;
-  if (!rows.some(r => r.a > 0)) return void box.append(el('p', { className: 'empty', textContent: 'この月の支出はありません。' }));
+  if (!rows.some(r => r.a > 0)) return void box.append(el('p', { className: 'empty', textContent: S.mode === 'balance' ? 'この月の残高はありません。' : 'この月の支出はありません。' }));
   const L = Math.min(110, Math.max(...rows.map(r => textW(r.c.name)))) + 10, R = textW('100.0%', true) + 10, max = rows[0].p;
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'group', 'aria-label': `${jm(S.month)}の項目別割合の棒グラフ` });
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'group', 'aria-label': `${jm(S.month)}の${cats[0].side ? cats[0].side + 'の種類' : '項目'}別割合の棒グラフ` });
   rows.forEach(({ c, a, p }, i) => {
     const y = i * rowH + 2, h = 20, w = p ? Math.max(1, (W - L - R) * p / max) : 0, r = Math.min(4, w), y0 = y + (rowH - h) / 2;
     root.append(svg('text', { x: L - 10, y: y + rowH / 2 + 4, 'text-anchor': 'end' }, fit(c.name, L - 10)));
@@ -529,6 +650,32 @@ function drawShare(box, cats) {
   box.append(root);
 }
 
+/* 資産の構成のドーナツ。並びと色は下の横棒と同じ */
+function drawDonut(box, cats) {
+  const rows = shares(cats).filter(r => r.p > 0), W = box.clientWidth, H = 212, R = 100, r = 66;
+  if (!rows.length) return;
+  const root = svg('svg', { viewBox: `${-W / 2} ${-H / 2} ${W} ${H}`, height: H, role: 'group', 'aria-label': `${jm(S.month)}末の資産の構成のドーナツグラフ` });
+  const at = (rad, t) => `${rad * Math.sin(t * 2 * Math.PI)},${-rad * Math.cos(t * 2 * Math.PI)}`;
+  // 円弧は半周を超えると向きが決まらず、1周だと消えるので、中間点で2つに分けて描く
+  const ring = (a, b) => { const m = (a + b) / 2; return `M${at(R, a)}A${R},${R} 0 0 1 ${at(R, m)}A${R},${R} 0 0 1 ${at(R, b)}L${at(r, b)}A${r},${r} 0 0 0 ${at(r, m)}A${r},${r} 0 0 0 ${at(r, a)}Z`; };
+  let sum = 0;
+  const parts = rows.map(row => ({ ...row, d: ring(sum, sum += row.p) }));
+  const marks = parts.map(({ c, d }) => svg('path', { d, fill: c.color, class: 'mark', ...(parts.length > 1 && { stroke: 'var(--surface)', 'stroke-width': 2 }) }));
+  root.append(...marks);
+  const all = S.model.cats.filter(c => c.side === ASSET).length === cats.length, value = yen(sideSum(S.month, cats, ASSET));
+  const amount = svg('text', { y: 16, 'text-anchor': 'middle', class: 'strong' }, value);
+  amount.style.fontSize = Math.min(20, 12 * (2 * r - 20) / textW(value, true)) + 'px';
+  root.append(svg('text', { y: -8, 'text-anchor': 'middle' }, all ? '総資産' : '選択中の資産'), amount);
+  parts.forEach(({ c, a, p, d }, i) => {
+    const hit = svg('path', { d, class: 'hit plain', role: 'img', tabindex: i ? -1 : 0, 'data-key': 'd:' + c.name, 'aria-label': `${c.name} ${pct(p)} ${yen(a)}` });
+    bindHit(hit, {
+      enter: (px, py) => { root.classList.add('dim'); marks[i].classList.add('on'); showTip(px, py, `${jm(S.month)}末 ${c.name}`, [{ name: '割合', value: pct(p), color: c.color }, { name: '残高', value: yen(a) }]); },
+      leave: () => { root.classList.remove('dim'); marks[i].classList.remove('on'); } });
+    root.append(hit);
+  });
+  box.append(root);
+}
+
 /* ===== 表 ===== */
 function table(box, head, rows) {
   const th = (s, scope) => el('th', { scope, textContent: s });
@@ -538,29 +685,66 @@ function table(box, head, rows) {
 }
 
 /* ===== 画面全体の描画 ===== */
+const TEXT = {
+  flow: { unit: '項目', hero: 'の支出', sum: '合計', lines: ['収入', '支出(全項目)', '収支'], trend: '月ごとの支出合計', stack: '月ごとの項目別内訳', share: 'の項目別割合', none: '支出のデータがありません。', upIsGood: false,
+    note: '列は「日付, 項目, 金額, メモ」で、項目が「収入」の行を収入として数えます。' },
+  balance: { unit: '種類', hero: '末の純資産', sum: '差し引き(資産 − 負債)', lines: ['総資産', '総負債', '純資産(全種類)'], trend: '純資産の推移', stack: '資産と負債の内訳', share: '末の種類別割合', none: '残高のデータがありません。', upIsGood: true,
+    note: '列は「日付, 区分, 種類, 名前, 残高」で、区分は「資産」か「負債」、負債の残高もプラスの数で書きます。月に1回、口座ごとに1行ずつ記録してください。' },
+};
 function renderKpis(cats, filtered) {
-  const { months, income } = S.model, i = months.indexOf(S.month), now = total(S.month, cats);
-  $('k1l').textContent = `${jm(S.month)}の支出`;
+  const { months, cats: every } = S.model, i = months.indexOf(S.month), now = total(S.month, cats), t = TEXT[S.mode], bal = S.mode === 'balance';
+  $('k1l').textContent = jm(S.month) + t.hero;
   $('k1').textContent = yen(now);
-  $('k1s').textContent = filtered ? `絞り込み中: ${S.model.cats.length}項目中${cats.length}項目の合計` : '全項目の合計';
+  $('k1s').textContent = filtered ? `絞り込み中: ${every.length}${t.unit}中${cats.length}${t.unit}の${t.sum}` : `全${t.unit}の${t.sum}`;
   const k2 = $('k2'); k2.className = '';
   if (!i) { k2.textContent = '—'; $('k2s').textContent = '前月のデータがありません'; }
   else {
     const prev = total(months[i - 1], cats), d = now - prev;
     k2.textContent = d ? `${d > 0 ? '▲' : '▼'} ${prev > 0 ? pct(Math.abs(d) / prev) : yen(Math.abs(d))} ${d > 0 ? '増' : '減'}` : '同額';
-    if (d) k2.classList.add(d > 0 ? 'bad' : 'good');
+    if (d) k2.classList.add(d > 0 === t.upIsGood ? 'good' : 'bad');
     $('k2s').textContent = `${signed(d)}(前月 ${yen(prev)})`;
   }
-  const inc = income.get(S.month), all = total(S.month, S.model.cats), bal = inc - all, k3 = $('k3');
-  k3.className = bal < 0 ? 'bad' : '';
-  k3.textContent = `${yen(bal)}${bal < 0 ? ' 赤字' : bal > 0 ? ' 黒字' : ''}`;
-  $('k3i').textContent = yen(inc); $('k3o').textContent = yen(-all);
+  const net = total(S.month, every), plus = bal ? sideSum(S.month, every, ASSET) : S.model.income.get(S.month), minus = bal ? sideSum(S.month, every, DEBT) : net;
+  const rest = plus - minus, k3 = $('k3');
+  k3.className = rest < 0 ? 'bad' : '';
+  k3.textContent = `${yen(rest)}${bal ? '' : rest < 0 ? ' 赤字' : rest > 0 ? ' 黒字' : ''}`;
+  [$('k3il').textContent, $('k3ol').textContent, $('k3l').textContent] = t.lines;
+  $('k3i').textContent = yen(plus); $('k3o').textContent = yen(-minus);
+}
+
+/* ===== 純資産の増減と収支の突き合わせ(絞り込みによらず全体で計算する) ===== */
+function reconcile(m) {
+  const { flow, balance } = S.data, { months, cats } = balance.model, i = months.indexOf(m);
+  if (i < 1) return { why: '前月の残高がないため、増減を計算できません。' };
+  const prev = sumOf(balance.model, months[i - 1], cats), now = sumOf(balance.model, m, cats);
+  if (!flow.model.months.includes(m)) return { why: 'この月の収支データがないため、突き合わせできません。', prev, now };
+  const saved = flow.model.income.get(m) - sumOf(flow.model, m, flow.model.cats);
+  return { prev, now, saved, rest: now - prev - saved };
+}
+function drawReconcile(box) {
+  const { flow, balance } = S.data;
+  $('c4t').textContent = S.view === 'chart' ? `${jm(S.month)}の純資産が増減した理由` : '純資産の増減と収支';
+  $('c4s').textContent = '「収支以外」は、投資の値動き、記録漏れ、新しく記録し始めた口座の残高など。絞り込みによらず全種類で計算';
+  if (flow.own !== balance.own) return void box.append(el('p', { className: 'empty', textContent: `${flow.own ? '残高' : '収支'}のCSVも読み込むと、純資産の増減を収支と突き合わせて表示します。` }));
+  if (S.view === 'table') {
+    return void table(box, ['月', '純資産の増減', '収支', '収支以外'], S.model.months.map(m => {
+      const c = reconcile(m), show = v => v === undefined || Number.isNaN(v) ? '—' : signed(v);
+      return { sel: m === S.month, cells: [jm(m), show(c.now - c.prev), show(c.saved), show(c.rest)] };
+    }));
+  }
+  const c = reconcile(S.month);
+  if (c.why) return void box.append(el('p', { className: 'empty', textContent: c.why }));
+  const line = (k, v, last) => el('div', { className: last ? 'bal' : '' }, el('dt', { textContent: k }), el('dd', { textContent: v }));
+  box.append(el('dl', { className: 'close recon' }, line('前月末の純資産', yen(c.prev)), line('収支(収入 − 支出)', signed(c.saved)), line('収支以外', signed(c.rest)), line('今月末の純資産', yen(c.now), true)));
 }
 function render() {
   const key = document.activeElement?.dataset?.key;
   hideTip();
-  const { months, cats: all, income } = S.model, cats = active(), filtered = cats.length < all.length;
-  $('source').textContent = S.source;
+  const { months, cats: all, income } = S.model, cats = active(), filtered = cats.length < all.length, t = TEXT[S.mode], bal = S.mode === 'balance';
+  $('source').textContent = S.data[S.mode].source;
+  $('mFlow').setAttribute('aria-pressed', !bal); $('mBal').setAttribute('aria-pressed', bal);
+  $('chips').setAttribute('aria-label', t.unit + 'の絞り込み');
+  $('note').textContent = `CSVは画面へのドラッグ&ドロップでも読み込めます。${t.note}収支と残高のCSVは見出しで見分け、両方をまとめて読み込むこともできます。データはこのブラウザ内だけで処理し、保存も送信もしません。`;
   const y = S.month.slice(0, 4);
   $('year').textContent = y + '年';
   $('prev').disabled = y === months[0].slice(0, 4); $('next').disabled = y === months.at(-1).slice(0, 4);
@@ -578,50 +762,84 @@ function render() {
     return b;
   }), (() => {
     const b = el('button', { className: 'link', 'data-key': 'all', textContent: filtered ? 'すべて選択' : 'すべて解除' });
-    b.onclick = () => { S.on = new Set(filtered ? all.map(c => c.name) : []); render(); };
+    b.onclick = () => { S.data[S.mode].on = new Set(filtered ? all.map(c => c.name) : []); render(); };
     return b;
   })());
   $('vChart').setAttribute('aria-pressed', S.view === 'chart'); $('vTable').setAttribute('aria-pressed', S.view === 'table');
   renderKpis(cats, filtered);
-  const scope = filtered ? '選択中の項目の合計' : '全項目の合計';
-  $('c1s').textContent = scope + (S.view === 'chart' ? '。月をクリックすると、その月を選択します' : '');
-  $('c3t').textContent = `${jm(S.month)}の項目別割合`;
-  $('c3s').textContent = `${scope}を100%とした割合`;
+  const scope = `${filtered ? '選択中の' : '全'}${t.unit}の${t.sum}`;
+  $('c1t').textContent = t.trend; $('c2t').textContent = t.stack;
+  $('c1s').textContent = scope + (S.view === 'chart' ? `。${bal ? '増減が見えるよう、縦軸は 0 から始まらないことがあります。' : ''}月をクリックすると、その月を選択します` : '');
+  $('c3t').textContent = bal && S.view === 'table' ? `${jm(S.month)}末の口座別残高` : jm(S.month) + t.share;
+  $('c3s').textContent = !bal ? `${scope}を100%とした割合` : S.view === 'table' ? '記録日が前の月以前のものは、残高を引き継いだ口座' : '資産と負債のそれぞれで、表示中の種類の合計を100%とした割合';
+  $('c4box').hidden = !bal;
   $('legend').hidden = S.view === 'table' || !cats.length;
   $('legend').replaceChildren(...cats.map(c => el('span', { title: c.name }, swatch(c), el('span', { textContent: c.name }))));
 
   document.querySelector('.charts').classList.toggle('tables', S.view === 'table');
-  const boxes = [$('c1'), $('c2'), $('c3')]; boxes.forEach(b => b.replaceChildren());
-  if (!cats.length) boxes.forEach(b => b.append(el('p', { className: 'empty', textContent: all.length ? '項目が選ばれていません。上のボタンで選んでください。' : '支出のデータがありません。' })));
-  else if (S.view === 'chart') { drawTrend(boxes[0], cats); drawStack(boxes[1], cats); drawShare(boxes[2], cats); }
-  else {
+  const boxes = [$('c1'), $('c2'), $('c3')]; $('c4').replaceChildren(); boxes.forEach(b => b.replaceChildren());
+  if (!cats.length) boxes.forEach(b => b.append(el('p', { className: 'empty', textContent: all.length ? `${t.unit}が選ばれていません。上のボタンで選んでください。` : t.none })));
+  else if (S.view === 'chart') { drawTrend(boxes[0], cats); drawStack(boxes[1], cats);
+    if (!bal) drawShare(boxes[2], cats);
+    else for (const side of [ASSET, DEBT]) {
+      const part = cats.filter(c => c.side === side);
+      if (!part.length) continue;
+      boxes[2].append(el('h3', { textContent: side === ASSET ? side : `${side} ${yen(sideSum(S.month, part, side))}` }));
+      if (side === ASSET) drawDonut(boxes[2], part);
+      drawShare(boxes[2], part);
+    }
+  } else if (bal) {
+    table(boxes[0], ['月', '資産', '負債', '純資産', '前月との差'], months.map((m, k) => ({ sel: m === S.month, cells: [jm(m), yen(sideSum(m, cats, ASSET)), yen(sideSum(m, cats, DEBT)), yen(total(m, cats)),
+      k ? signed(total(m, cats) - total(months[k - 1], cats)) : '—'] })));
+    table(boxes[1], ['月', ...cats.map(c => c.name), '純資産'], months.map(m => ({ sel: m === S.month, cells: [jm(m), ...cats.map(c => yen(amt(m, c))), yen(total(m, cats))] })));
+    table(boxes[2], ['名前', '区分', '種類', '残高', '記録日'], S.model.balances.get(S.month).filter(b => cats.includes(b.cat)).sort((a, b) => cats.indexOf(a.cat) - cats.indexOf(b.cat))
+      .map(({ account: a, amount, date }) => ({ cells: [a.name, a.side, a.kind, yen(amount), date] })));
+  } else {
     table(boxes[0], ['月', '支出', '前月との差', '収入', '収支(全項目)'], months.map((m, k) => ({ sel: m === S.month, cells: [jm(m), yen(total(m, cats)),
       k ? signed(total(m, cats) - total(months[k - 1], cats)) : '—', yen(income.get(m)), signed(income.get(m) - total(m, all))] })));
     table(boxes[1], ['月', ...cats.map(c => c.name), '合計'], months.map(m => ({ sel: m === S.month, cells: [jm(m), ...cats.map(c => yen(amt(m, c))), yen(total(m, cats))] })));
     table(boxes[2], ['項目', '金額', '割合'], shares(cats).map(r => ({ cells: [r.c.name, yen(r.a), pct(r.p)] })));
   }
+  if (bal) drawReconcile($('c4'));
   if (key) [...document.querySelectorAll('[data-key]')].find(e => e.dataset.key === key)?.focus({ preventScroll: true });
 }
 
 /* ===== 読み込みと操作 ===== */
 function notice(text, err) { const n = $('notice'); n.textContent = text; n.hidden = !text; n.className = err ? 'err' : ''; }
-function load(rows, source, notes = []) {
-  const model = buildModel(rows);
-  Object.assign(S, { model, source, month: model.months.at(-1), on: new Set(model.cats.map(c => c.name)) });
-  notice([...notes, ...model.notes].join('\n'));
+function load(type, rows, source, own, notes = []) {
+  const model = type === 'balance' ? buildBalance(rows) : buildModel(rows);
+  S.data[type] = { model, source, own, on: new Set(model.cats.map(c => c.name)), note: [...notes, ...model.notes].join('\n') };
+}
+function show(mode, month = S.month) { // 選択中の月がなければ、データのある端の月にする
+  S.mode = mode;
+  const { months } = S.model;
+  S.month = months.includes(month) ? month : month && month < months[0] ? months[0] : months.at(-1);
+  notice(S.data[mode].note);
   render();
 }
-function loadSample() { $('reset').hidden = true; load(sampleRows(), '架空のサンプルデータを表示中'); }
-async function loadFile(file) {
-  try {
-    const { rows, bad } = parseCSV(decode(await file.arrayBuffer()));
-    const notes = [`${rows.length.toLocaleString('ja-JP')}行を読み込みました。`];
-    if (bad.length) notes.push(`読み取れなかった${bad.length}行は除きました(${bad.slice(0, 5).join('、')}${bad.length > 5 ? '…' : ''}行目)。`);
-    load(rows, `${file.name} を表示中`, notes);
-    $('reset').hidden = false;
-  } catch (e) { notice(`「${file.name}」を読み込めませんでした。${e.message}\n表示中のデータはそのままです。`, true); }
+function loadSample() {
+  $('reset').hidden = true;
+  load('flow', sampleRows(), '架空のサンプルデータを表示中', false);
+  load('balance', sampleBalances(), '架空のサンプルデータを表示中', false);
+  show(S.mode, '');
 }
-$('file').onchange = e => { const f = e.target.files[0]; if (f) loadFile(f); e.target.value = ''; };
+async function loadFiles(files) {
+  const loaded = new Map(), errors = [];
+  for (const file of files) {
+    try {
+      const { type, rows, bad } = parseCSV(decode(await file.arrayBuffer()));
+      if (loaded.has(type)) throw new Error(`${type === 'balance' ? '残高' : '収支'}のCSVは一度に1つだけ読み込めます(「${loaded.get(type)}」を表示しています)。`);
+      const notes = [`${rows.length.toLocaleString('ja-JP')}行を読み込みました。`];
+      if (bad.length) notes.push(`読み取れなかった${bad.length}行は除きました(${bad.slice(0, 5).join('、')}${bad.length > 5 ? '…' : ''}行目)。`);
+      load(type, rows, `${file.name} を表示中`, true, notes);
+      loaded.set(type, file.name);
+    } catch (e) { errors.push(`「${file.name}」を読み込めませんでした。${e.message}`); }
+  }
+  if (loaded.size) { $('reset').hidden = false; show(loaded.has(S.mode) ? S.mode : [...loaded.keys()][0], ''); }
+  if (errors.length) notice([...errors, loaded.size ? S.data[S.mode].note : '表示中のデータはそのままです。'].join('\n'), true);
+}
+$('file').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) await loadFiles(files); };
+$('mFlow').onclick = () => show('flow'); $('mBal').onclick = () => show('balance');
 $('reset').onclick = loadSample;
 const stepYear = d => { // 同じ月へ移る。データがなければ、データのある端の月にする
   const { months } = S.model, to = `${+S.month.slice(0, 4) + d}${S.month.slice(4)}`;
@@ -634,7 +852,7 @@ $('vTable').onclick = () => { S.view = 'table'; render(); };
 const hasFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
 addEventListener('dragover', e => { if (hasFile(e)) { e.preventDefault(); $('drop').hidden = false; } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').hidden = true; });
-addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); $('drop').hidden = true; if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); });
+addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); $('drop').hidden = true; if (e.dataTransfer.files.length) loadFiles([...e.dataTransfer.files]); });
 
 loadSample();
 let width = 0;
